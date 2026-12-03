@@ -24,7 +24,6 @@ import FontFamily from '@tiptap/extension-font-family'
 import { FontSize } from '../extensions/FontSize'
 import { LineHeight } from '../extensions/LineHeight'
 import { BlockHandle } from '../extensions/block-handle'
-import { TableInteraction } from '../extensions/table-interaction'
 import { CurrentLineHighlight } from '../extensions/CurrentLineHighlight'
 import { SelectionTooltip } from '../extensions/SelectionTooltip'
 import { FindReplace } from '../extensions/FindReplace'
@@ -125,8 +124,6 @@ export interface EditorCoreOptions {
   extensions?: Extensions
   /** 表级菜单中的宿主动作（同步块/分享/保存模板） */
   onBlockAction?: (event: BlockActionEvent) => void
-  /** 表格 chrome 实现：next = 新 TableInteraction；legacy = 旧 block-handle 表格逻辑 */
-  tableChrome?: 'legacy' | 'next'
 }
 
 export class EditorCore {
@@ -260,14 +257,6 @@ export class EditorCore {
       }),
       BlockHandle.configure({
         i18n: this.i18n.blockHandle,
-        tableChrome: options.tableChrome === 'legacy' ? 'legacy' : 'next',
-      }),
-      TableInteraction.configure({
-        enabled: options.tableChrome !== 'legacy',
-        i18n: {
-          insertRow: this.i18n.blockHandle.tableInsertRow,
-          insertColumn: this.i18n.blockHandle.tableInsertColumn,
-        },
       }),
       CurrentLineHighlight,
       SelectionTooltip,

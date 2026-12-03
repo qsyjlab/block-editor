@@ -40,8 +40,6 @@ export interface CreateBlockEditorOptions<TDocument = unknown> {
   extensions?: Extensions
   /** 表级菜单宿主动作：同步块/分享/保存模板 */
   onBlockAction?: (event: BlockActionEvent) => void
-  /** 表格 chrome：next（默认）/ legacy（回退旧实现） */
-  tableChrome?: 'legacy' | 'next'
   /**
    * UI 配置：
    * - `false`：只挂载编辑区（Headless 模式），不渲染工具栏/大纲/评论；
@@ -131,7 +129,6 @@ export function createBlockEditor<TDocument = unknown>(
     collaboration: options.collaboration,
     extensions: options.extensions,
     onBlockAction: options.onBlockAction,
-    tableChrome: options.tableChrome,
   })
 
   const renderer =
