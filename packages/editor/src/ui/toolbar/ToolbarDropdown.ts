@@ -86,8 +86,10 @@ export class ToolbarDropdown {
 
   private resolveOverlayHost(): HTMLElement {
     const editorRoot = this.editorCore.editor.options.element as HTMLElement
-    // 表格热区/插入控件挂在全局 overlay 层；下拉菜单必须进入更高的 dropdown 层，
-    // 否则菜单会被表格列/行热区拦截点击。
+    // 必须挂到全局 UI 层根（z 240300，高于表格 chrome 的 240100/240110）：
+    // 旧的 overlay-container 优先策略会把菜单困在编辑器布局的低堆叠上下文里，
+    // 从表格工具栏展开的下拉会被透明热区层遮挡无法点击。layer root 会复制
+    // data-be-theme，暗黑主题继承不受影响。
     return resolveUILayerHost('dropdown', editorRoot)
   }
 
@@ -199,7 +201,6 @@ export class ToolbarDropdown {
     const openedFromMoreMenu = Boolean(ownerMoreMenu)
     this.menu.dataset.ownerInMore = openedFromMoreMenu ? 'true' : 'false'
     this.menu.dataset.ownerMoreId = ownerMoreMenu?.dataset.beMoreId ?? ''
-    this.menu.style.pointerEvents = 'auto'
     this.overlayHost.appendChild(this.menu)
     this.renderMenuItems()
 
@@ -226,7 +227,12 @@ export class ToolbarDropdown {
       computePosition(this.trigger, this.menu, {
         placement: 'bottom-start',
         strategy: 'fixed',
-        middleware: [offset(4), flip(), shift({ padding: 5 }), ...(inTableBubble ? [] : [hide()])],
+        middleware: [
+          offset(4),
+          flip(),
+          shift({ padding: 5 }),
+          ...(inTableBubble ? [] : [hide()]),
+        ],
       }).then(({ x, y, middlewareData }) => {
         if (!inTableBubble && middlewareData.hide?.referenceHidden) {
           this.close()

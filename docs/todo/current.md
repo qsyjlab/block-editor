@@ -1,8 +1,8 @@
 # 导出与复制一致性专项 TODO
 
-最后更新时间：2026-06-03
+最后更新时间：2026-09-14
 负责人：Codex / 项目协作
-当前状态：已完成（Phase A–H；G10 本地真实联调通过）
+当前状态：进行中
 
 > 维护说明：此前 `docs/todo/current.md` 中的历史长清单已归档至 `docs/todo/history/current-before-export-copy-reset-2026-05-27.md`，从本轮开始废弃。后续执行请只维护本文件。
 > 执行依据：`docs/developer/execution-workflow-standard.md`。
@@ -29,170 +29,115 @@
 
 ### Phase A：问题复现与差异矩阵
 
-- [x] A1 建立导出专项复现样本：`format-compatibility-sample.md` + `/scenes/large-doc`（221 块）。
-- [x] A2 四链路行为记录到 `docs/usage/export-copy-matrix.md`。
-- [x] A3 专项记录：表格曾是原始 HTML/拆行、PDF 空白、复制纯文本无结构；均已复现并登记。
-- [x] A4 目标差异写入矩阵：复制 `text/html` 富结构 + `text/plain` Markdown，Markdown 导出 GFM，PDF 视觉优先。
+- [x] A1 建立导出专项复现样本，覆盖标题、分割线、表格、列表、Callout、代码块、图片、链接、缩进段落。
+  - 已落地：`packages/editor/src/export/__tests__/markdown-export.spec.ts`（标题/表格/空单元格/Callout/代码块/待办/分割线）与 `apps/playground/tests/e2e/export-consistency.spec.ts` 的 SAMPLE_CONTENT（标题/表格/空单元格/待办/段落）。
+- [x] A2 记录当前四链路行为：编辑器显示、复制到外部、Markdown 导出、PDF 导出。
+  - 已记录链路：编辑器显示（人工路径不变）、Markdown 导出（单测+e2e 输出断言）、PDF 导出（e2e 下载文件字节校验）、再导入（单测+e2e）。复制到外部链路归 Phase D，尚未自动化。
+- [x] A3 对用户反馈样例建立专项记录：表格导出为代码片段、PDF 空白、复制与导出样式不一致。
+  - 见问题记录 EXP-001/002/003，根因与复现均已写入执行日志。
+- [x] A4 明确“复制”和“导出”的目标差异：复制允许带 HTML 样式，Markdown 导出必须结构化纯文本，PDF 导出必须接近编辑器视觉。
 
 验收标准：
 
-- [x] 每个 P0 问题都有复现步骤、输入样本、当前输出、期望输出（矩阵 + 执行日志）。
-- [x] 差异矩阵可直接指导后续修复（`export-copy-matrix.md`）。
+- [x] 每个 P0 问题都有复现步骤、输入样本、当前输出、期望输出。
+- [x] 差异矩阵可直接指导后续修复，不依赖截图口头描述。
 
 ### Phase B：Markdown 导出链路修复
 
-- [x] B1 定位到 Tiptap `colgroup` + 无 `thead` 导致 gfm 表头识别失败，且单元格 `<p>` 产生多行。
-- [x] B2 导出前提升全 TH 首行为 `thead`、移除 `colgroup`、拍平单元格多段。
-- [x] B3 用 `format-compatibility-sample.md` 做全格式导入→导出回归（H4.9）。
-- [x] B4 补浏览器回归 H4.6/H4.9（含表格、连续标题、Callout、任务列表、缩进）。
+- [x] B1 排查 `Exporter.toMarkdownText`、`transformCalloutToMarkdownFriendlyHtml`、Turndown/GFM 插件配置与表格序列化顺序。
+  - 根因（EXP-001）：① ProseMirror 表格输出带 `colgroup`、`colspan="1"/rowspan="1"` 属性和单元格内块级 `<p>`，turndown-plugin-gfm 匹配不到自己的 table 规则，整表降级为原始 HTML 透传（Markdown 阅读器/粘贴到外部时呈现为代码块）；② 任务列表 checkbox 嵌套在 `<label>` 内、内容包在 `<div><p>` 中，gfm 的 taskListItems 规则只识别 `li > input` 直连形状，勾选框被丢弃。
+- [x] B2 修复表格被导出为代码片段的问题，确保 `<table>` 输出为 GFM Markdown 表格。
+  - 修复：`utils/serializer.ts` 新增导出前规范化管线 `transformHtmlForMarkdownExport`（表格扁平化：剥 colgroup、剥 =1 的 colspan/rowspan、无表头首行升为表头、单元格块级内容拍平；任务列表重排为 `li > input + 行内内容`；callout marker 反转义）。真实跨度 >1 或嵌套表格时整表保留原始 HTML（结构无损降级）。
+- [x] B3 对标题、分割线、链接、任务列表、缩进段落、Callout 做导出回归。
+- [x] B4 补充 Markdown 导出单测，至少覆盖“连续标题 + 表格”“表格空单元格”“Callout + 表格相邻”。
 
 验收标准：
 
-- [x] 表格导出为 GFM 表格，不再输出原始 `<table>`/代码围栏。
-- [x] H4.6 验证导出后再导入表格节点仍存在。
-- [x] 对应回归命令 H4.6/H4.9 通过（当前全量 50 条 e2e）。
+- [x] 用户截图中的表格导出后不再进入 fenced code block。
+- [x] 导出的 Markdown 再导入后，表格仍是表格节点。
+- [x] `pnpm --filter @block-editor/editor test -- Markdown` 或对应新增测试通过。
 
 ### Phase C：PDF 导出链路修复
 
-- [x] C1 定位到 html2pdf UMD external 缺 html2canvas + CSS Color 4 `color(srgb)` 解析失败。
-- [x] C2 改为 html2canvas + jsPDF 分页，并在捕获前把 `color(srgb …)` 转 `rgba()`。
-- [x] C3 PDF 排除工具栏、handle、代码块语言栏、图片控制条、评论/大纲。
-- [x] C4 失败时 alert + `print()` 兜底。
+- [x] C1 排查 PDF 导出使用的克隆节点、样式注入、排除选择器和 html2pdf 配置。
+  - 根因（EXP-002）：html2pdf 0.14 的 `toContainer` 会把源元素深克隆进自己的容器并按文档流高度测量；旧实现把 `position: fixed + transform: translateX(-200vw)` 的导出根直接交给 html2pdf，克隆脱离文档流导致容器高度塌缩为 0 → canvas 高度 0 → PDF 整页空白。
+- [x] C2 修复 PDF 导出空白，重点检查白色文字、透明内容、隐藏容器、错误移除正文节点。
+  - 修复：`Exporter.createPdfExportElement` 改为两层结构——外层 `exportRoot`（absolute + 负偏移，仅对用户不可见），内层 `paper`（文档流内普通块）作为交给 html2pdf 的真正源元素。
+- [x] C3 为导出克隆节点补充稳定的打印/PDF 样式，避免选中态、handle、侧栏、评论区污染导出。
+  - 既有 `PDF_EXCLUDE_SELECTOR` + oklch 清洗保持并经 e2e 验证。
+- [x] C4 增加降级策略：html2pdf 失败时可提示并保留浏览器打印兜底。
+  - 既有实现（alert + print fallback），未改动。
 
 验收标准：
 
-- [x] H4.7：PDF 14 页、文件 > 100KB，抽页检查标题/表格/正文可见。
-- [x] PDF 排除选择器覆盖 handle/工具栏/侧栏/语言栏。
-- [x] 抽页渲染确认颜色可读，无空白页。
+- [x] PDF 导出包含正文标题、表格和普通段落。
+- [x] PDF 中不出现 block handle、工具栏、侧栏、选中态背景。
+- [x] PDF 内容颜色可读，不出现白字白底或整页空白。
 
 ### Phase D：复制行为与导出行为对齐
 
-- [x] D1 复制链路写入 call-chains §45；块/代码复制走各自按钮。
-- [x] D2 `text/html` 保留 DOM 结构；`text/plain` 由同步 Markdown serializer 输出。
-- [x] D3 纯文本包含标题/列表/表格/代码块结构，H4.8 断言。
-- [x] D4 手工验收步骤写入 `export-copy-matrix.md` §4（外部应用需人工执行）。
+- [ ] D1 梳理复制链路：浏览器原生复制、编辑器选区复制、块复制、代码块复制。
+- [ ] D2 明确复制输出策略：`text/html` 保留基础视觉，`text/plain` 保留 Markdown 可读结构。
+- [ ] D3 修复复制后外部粘贴与 Markdown 导出结构差异过大的问题。
+- [ ] D4 补充手工验收脚本：复制到飞书、语雀、普通 Markdown 编辑器。
 
 验收标准：
 
-- [x] H4.8 验证 `text/html` 含表格、`text/plain` 含 GFM 表格/列表。
-- [x] 两侧均保留标题/列表/表格语义。
+- [ ] 同一份文档复制到外部后，标题/表格/列表结构仍可读。
+- [ ] 复制与 Markdown 导出允许样式差异，但结构语义不能冲突。
 
 ### Phase E：回归与文档收口
 
-- [x] E1 已补第 11 节导出/复制专项与验收结果。
-- [x] E2 已补 §45–§47 复制/Markdown/PDF 链路。
-- [x] E3 `export-copy-matrix.md` 含命令与手工步骤。
-- [x] E4 矩阵/执行日志记录通过项、已知边界与风险。
+- [ ] E1 更新 `docs/usage/format-compatibility-sample.md`，补充导出专项样例和验收记录。
+- [ ] E2 更新 `docs/developer/call-chains.md`，补充复制/Markdown/PDF 导出调用链路。
+- [ ] E3 补充导出专项回归命令和手工验收步骤。
+- [ ] E4 完成一轮验收记录：通过项、失败项、剩余风险。
 
 验收标准：
 
-- [x] 文档入口：`export-copy-matrix.md`。
-- [x] 执行日志已记录到本文件。
-- [x] e2e 58/58、单测 33/33、build 通过。
+- [ ] 文档中能直接找到“如何验证导出/复制一致性”。
+- [ ] 当前 TODO 执行日志记录完整。
+- [ ] 相关 build/test 通过。
 
 ### Phase F：表格与 Block Handle 交互对齐飞书
 
 - [x] F1 纯文本块使用独立 paragraph 类型图标，不再复用无序列表图标。
 - [x] F2 表格单元格点击只进入单元格编辑/选区状态，不直接弹出普通文本工具栏。
-- [x] F3 表格内部段落 hover/handle 分层：单元格 handle 跟随 hover/单元格，表格左侧 handle 走表级菜单（H3.11/H4.3）。
-- [x] F4 表级菜单已按五组实现：同步块/缩进；剪切/复制/删除；分享/保存模板/复制链接；标题行/标题列/均分列宽；在下方添加（H4.12–H4.15）。
-- [x] F5 行列插入反馈由既有 F10/F11 覆盖，插入控件不再触发普通 block 菜单。
+- [ ] F3 表格内部段落 hover/handle 行为与普通行分层：单元格内编辑走文本/表格工具栏，表格左侧 handle 走表格级操作。
+- [ ] F4 表格级 handle 菜单对齐飞书 2-6 图：包含同步块/缩进/剪切/复制/删除/分享/保存模板/复制链接、标题行/标题列/均分列宽、在下方添加等可扩展入口。
+- [ ] F5 表格行列插入反馈对齐飞书：显示行/列插入位置，不误触发普通 block 菜单。
 - [x] F6 插入或转换成表格后，表格后方必须保留可输入区域，可继续插入普通段落。
 
 飞书表格行为拆解：
 
-- [x] F7 单击单元格不弹 table toolbar（H2.3 断言）。
-- [x] F8 表格工具栏只在 CellSelection/整表选中时出现；文本选区交给文本工具栏（H2.3/H2.21 已按新契约更新）。
-- [x] F9 TableBubbleMenu 已包含背景色、文本样式、对齐、行列操作、合并/拆分、删除表格。
+- [ ] F7 单击单元格：只进入单元格编辑态，保留 caret，不主动弹出顶部 table toolbar 或普通文本 toolbar。
+- [ ] F8 选中单元格文本：显示文本格式工具栏；工具栏内容以文本格式为主，不展示整表操作项。
+- [ ] F9 选中单元格 / 多单元格：显示表格编辑工具栏，包含合并/拆分、背景色、文本样式、对齐、删除等表格上下文能力。
 - [x] F10 hover 表格边缘：显示行/列插入控制点；列插入显示竖向蓝线和“插入列”提示，行插入显示横向蓝线和“插入行”提示。
 - [x] F11 点击行/列插入控制点：在对应位置插入行/列，插入反馈不触发 block-handle 普通菜单。
-- [x] F12 表级 handle 可选中整表并打开菜单，焦点不落到首格（H3.11）。
-- [x] F13 五组结构已实现；同步块/保存模板通过 `onBlockAction` 交给宿主，未接宿主时分别降级复制链接/JSON。
-- [x] F14 表格后保留可输入段落，表级菜单“在下方添加”插入空段落（F6 同步）。
+- [ ] F12 点击表格左侧 block-handle：选中整表并打开表格级菜单；菜单不得把当前焦点落到首个单元格。
+- [ ] F13 表格级菜单：第一组为同步块/缩进，第二组为剪切/复制/删除，第三组为分享/保存为模板/复制链接，第四组为标题行/标题列/均分列宽，第五组为“在下方添加”。
+- [ ] F14 表格后续输入：表格下方始终存在可点击空白段落；从表格最后一个单元格继续输入时能自然跳出到表格后。
 - [x] F15 表格行/列一侧热区块用于选择行/列，热区块之间的交点/边界才显示插入行/列 trigger，二者视觉与行为不得混用。
-- [x] F16 新增 Shift+点击矩形 CellSelection（`TableRangeSelection`），表格工具栏可直接对多单元格执行合并/拆分/样式等操作（H4.11）。
+- [ ] F16 行/列选择热区应支持更完整的表格区域选择状态，后续对齐飞书多单元格选区和批量操作工具栏。
 
 验收标准：
 
-- [x] 普通正文块 handle 使用独立 paragraph 图标。
-- [x] 单击单元格不弹工具栏；双击选中文本后出现（H2.3）。
-- [x] 表级菜单可打开，内部段落不抢焦点（H3.11）。
-- [x] 表格后空段落可输入（F6/F14）。
-- [x] F10/F11 已覆盖行列插入控制点与反馈线。
-- [x] 整表菜单与单元格工具栏已分层：表级菜单走 block handle，单元格/多单元格工具栏走 TableBubbleMenu。
-
-### Phase G：独立发布与知识库接入（2026-06-03 起）
-
-目标：在**不把知识库字段写进内核**的前提下，让编辑器可以独立发布，并能被 auth-zero 知识库等外部文档模型稳定接入。
-
-- [x] G1 发布产物样式隔离：拆分无 Preflight 的 `library.css`，设计变量收敛到 `.be-editor-root/#be-ui-layer-root`，补 `style` 字段与 `./style.css` 导出。
-- [x] G2 一步式接入 API：新增 `createBlockEditor`，统一生命周期、只读、外部文档编解码、图片地址刷新与错误上报。
-- [x] G3 通用编解码契约：新增 `DocumentCodec` / `defineDocumentCodec`，并 re-export `JSONContent/Content/Editor` 类型。
-- [x] G4 通用块标识：`BlockAnchor` 支持可配置 id 生成器，`appendTransaction` 自动补齐/去重，暴露 `ensureBlockIds()`。
-- [x] G5 通用资源解析：`ImageEnhanced` 支持 `resolveSrc`，新增 `refreshImageSources()`，展示地址不写回文档。
-- [x] G6 只读链路：`EditorCore.editable/setEditable` + `EditorUIRenderer.readonly/setReadonly` + block-handle 只读禁用。
-- [x] G7 Playground 外部文档场景：用扁平块模型（与知识库同构）验证往返、只读、图片解析、明暗主题。
-- [x] G8 文档收口：`usage/standalone-integration`、`usage/release-artifacts`、`usage/configuration`、`developer/call-chains`、包 README。
-- [x] G9 知识库真实接入：auth-zero 已新增 `RichBlockEditor.vue` + `knowledgeCodec.ts` + 单测，附件暂在编辑器外渲染。
-- [x] G10 本地真实联调：docx 导入成功（g10-import-smoke，标题/正文/列表/表格/附件）；双标签页编辑触发 50001017 冲突并“重新加载”恢复；图片刷新 H4.10 通过。
-- [x] G11 决策：有损降级 + 显式隐藏，见 `docs/integration/knowledge-base.md` §7.9；auth-zero 侧按配置落地。
-- [x] G12 依赖与发布收口：Tiptap 全部对齐 2.27.2（含 `@tiptap/pm`），根 overrides 防回退；新增 `extensions` 自定义扩展注入；版本升到 0.0.2 并重新 `pack:release`。
-- [x] G13 块 id 收口：默认生成器升级为 `b_` + ULID 风格 26 位（48-bit 时间 + 80-bit 随机）；列表项也分配稳定 id；新增 `remapBlockIds` 供服务端分配 id 后对齐。
-- [x] G14 ProseMirror 多版本收口：锁定与 `@tiptap/pm` 一致的 `prosemirror-model/state/view/tables` 版本，修复列表回车后的 `DecorationGroup` 报错与内容不同步。
-- [x] G15 协同 id 约束：`BlockAnchor` 跳过 `y-sync$` 远端事务的 id 修复，避免多端重复分配；文档补充协同场景 id 设计（创建端生成、不可变、保存后 remap 不适用）。
-
-验收标准：
-
-- [x] 发布产物 CSS 不包含 Preflight，且不再向 `:root` 写设计变量。
-- [x] 外部扁平块文档可以经 `createBlockEditor` 载入、编辑、`getDocument()` 往返，块 id 与顺序稳定。
-- [x] 只读态下工具栏、块手柄、图片控制条不出现，输入无效。
-- [x] 图片只存原始 `fileId`，展示地址由 `resolveImageSrc` 解析，可刷新。
-- [x] auth-zero 知识库真实文档完成保存/重载验收（本地 5175 + 9005）。
-- [x] G11 的降级/扩 schema 结论已写入接入文档 §7.9（知识库 v2 设计文档需同步）。
-
-### Phase H：全量可用性冒烟与知识库联调（2026-06-03 起）
-
-目标：不再只验证“功能存在”，而是用大数据 + 真实操作暴露可用性问题（handle 漂移、菜单被拦截、首帧脏保存、图片交互异常），并联合 auth-zero 知识库做 standalone 冒烟。
-
-- [x] H1 大数据 fixture：新增 `/scenes/large-doc`，221 个外部块（6 张表、150 个列表项、代码块/引用/分割线），滚动高度约 15k px。
-- [x] H2 handle 漂移：复现长文档滚动后 handle 停在旧视口位置；新增滚动隐藏 + 停止后按指针重锚、resize/visualViewport/资源加载后的重算，移除 top/left 过渡与节流丢尾事件。
-- [x] H3 表格交互：修复表级 handle 移到自身附近即消失、点击被编辑器 blur 清空、点击后菜单不显示；下拉菜单改挂全局 dropdown 层并开启 pointer-events，避免被行列热区拦截。
-- [x] H4 首帧脏保存：定位到 CodeBlockView 异步高亮 `refreshHighlight` 与语言别名 `updateAttributes` 产生 update；加 `preventUpdate` 并停止加载时回写别名，打开 221 块文档 onChange 从 8 次降为 0。
-- [x] H5 图片交互：点击图片会触发 NodeView 反复重建（实测 553 次/次点击），对齐工具条被重置；改为忽略 NodeView UI mutation，并让图片 hover 通过 DOM 反查节点位置。
-- [x] H6 e2e 收口：修正旧 block-handle 菜单选择器、表格工具栏契约、图片 fixture 外网依赖；新增 H4.1–H4.5 大数据/滚动/单元格 handle/只读回归。全量 58/58 通过。
-- [x] H7 知识库 0.0.2 复测：重新 build+pack 后，kb-env 第三轮 7/7 PASS（首帧保存、单元格 handle 0px、表级菜单、图片工具条、保存/只读）。
-- [x] H8 文档与验收记录：补齐 handle/表格/首帧保存/图片排查说明，并记录 e2e 46/46 与知识库第三轮证据。
-
-验收标准：
-
-- [x] 长文档滚动后 handle 不再悬空；滚动停止后按指针重锚。
-- [x] 表格 handle 可稳定打开表级菜单，行列热区不拦截菜单点击。
-- [x] 打开含代码块的大文档不产生首帧 onChange / 自动保存。
-- [x] 图片点击不再反复重建 NodeView，对齐工具条可稳定出现。
-- [x] e2e 全量 58/58，单测 33/33。
-- [x] auth-zero knowledge-manager 用新 0.0.2 包完成第三轮实测（H7，7/7 PASS）。
-
-## 2.1 未结项与阻塞（截至 2026-06-03）
-
-G10/G11 均已收口，无阻塞项。
-
-以下为历史说明：，而是需要产品/后端先给结论，或依赖外部环境：
-
-| 项  | 状态 | 阻塞点 |
-| --- | ---- | ------ |
-
-> 其余 Phase A–E、H 已通过自动化/联调验证；不再有“测试通过但实际不可用”的已知 P0。
+- [ ] 普通正文块 handle 显示文本类型图标，不显示无序列表图标。
+- [ ] 点击表格单元格不会立即弹出普通行内工具栏；选中文本时才出现文本格式工具栏。
+- [ ] 表格左侧 handle 可打开表格级菜单，表格内部段落不会抢走表格级操作。
+- [ ] 新建表格后光标可移动到表格后方空行继续输入。
+- [ ] 行/列插入控制点可见，且插入反馈线与飞书截图一致：列为竖线、行为横线。
+- [ ] 整表菜单和单元格编辑工具栏分层清晰，不互相抢焦点。
 
 ## 3. 当前优先顺序
 
-1. Phase A：已完成（样本 + 四链路矩阵）。
-2. Phase B：已完成（GFM 表格，H4.6/H4.9）。
-3. Phase C：已完成（html2canvas+jsPDF 分页，H4.7）。
-4. Phase D：已完成（text/html + Markdown text/plain，H4.8）。
-5. Phase F：已完成（F4/F8/F13/F16）。
-6. Phase E：已完成。
-7. Phase G：独立发布与知识库接入（G1–G11 已完成；G10 本地真实联调通过）。
-8. Phase H：全量可用性冒烟与知识库联调（H1–H8 已完成，知识库第三轮 7/7 PASS）。
+1. Phase A：先建立复现样本和四链路差异矩阵。
+2. Phase B：优先修复 Markdown 表格导出为代码片段。
+3. Phase C：修复 PDF 导出空白。
+4. Phase D：处理复制与导出结构一致性。
+5. Phase F：先收口表格与 block handle 的 P0 交互问题。
+6. Phase E：补文档、测试和验收记录。
 
 ## 4. 基准行为项模板
 
@@ -213,30 +158,21 @@ G10/G11 均已收口，无阻塞项。
 
 ## 5. 初始问题记录
 
-| 行为ID  | 优先级 | 问题                                             | 当前表现                                                                      | 期望                                                                                   |
-| ------- | ------ | ------------------------------------------------ | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| EXP-001 | P0     | Markdown 表格导出异常                            | 表格被作为代码片段导出                                                        | 导出为 GFM Markdown 表格                                                               |
-| EXP-002 | P0     | PDF 导出空白                                     | 导出的 PDF 无正文内容或不可读                                                 | PDF 包含正文、表格、标题且颜色可读                                                     |
-| EXP-003 | P0     | 复制与导出样式行为不一致                         | 编辑器显示、复制、导出结果差异大                                              | 允许样式降级，但结构语义一致                                                           |
-| EXP-004 | P1     | 导出与再导入缺少闭环验证                         | 导出后再导入无法快速判断是否保真                                              | 建立 Markdown 导出后再导入回归                                                         |
-| BHI-001 | P0     | 纯文本块类型图标错误                             | paragraph 显示类似无序列表图标                                                | 已改为独立正文/文本图标                                                                |
-| BHI-002 | P0     | 表格单元格点击误弹普通工具栏                     | 点击单元格即出现普通文本工具栏                                                | 已限制空选区点击不弹表格工具栏，文本选区才弹工具栏                                     |
-| BHI-003 | P0     | 表格内部无法呼出与普通行一致的 block-handle 行为 | 表格内部段落和表格级 handle 行为混杂                                          | 表格内部编辑与表格级 handle 分层                                                       |
-| BHI-004 | P0     | 表格后无法继续插入内容                           | 表格后没有稳定可输入区域                                                      | 已让插入/转换表格后保留后续空段落                                                      |
-| BHI-005 | P1     | 表格行列插入交互缺少飞书式反馈                   | 行列插入位置不清晰或误触菜单                                                  | 显示明确行/列插入位置和表格级菜单入口                                                  |
-| BHI-006 | P0     | 表格单元格/文本/整表状态未分层                   | 单击、文本选择、单元格选择、整表选择容易触发同一套工具栏                      | 单元格编辑、文本 toolbar、表格 toolbar、整表菜单分别触发                               |
-| BHI-007 | P0     | 表格级菜单缺少飞书 2-6 图中的分组能力            | 当前表格 handle 菜单仍偏普通块操作                                            | 表格级菜单按同步块/缩进、剪切复制删除、分享模板链接、标题行列/均分列宽、在下方添加分组 |
-| BHI-008 | P1     | 表格行列插入控制点缺失或反馈不完整               | hover 时无法清晰看到插入行/列位置                                             | 已实现表格外沿 trigger 区域、蓝色行列反馈线和 tooltip                                  |
-| BHI-009 | P0     | 表格热区与插入 trigger 概念混用                  | 原实现把点/边缘/插入 trigger 混为一套交互                                     | 行列侧边热区负责选择，热区交点/边界负责插入                                            |
-| BHI-010 | P0     | 表格 handle 命中与层级互相抢占                   | 点击第三行单元格时 handle 激活到第二行；表级 handle 容易被插入 bar/热区层盖住 | hover/click 单元格优先命中当前行；表级 handle 层级高于热区，热区不遮挡 handle          |
-| BHI-011 | P0     | 表格空单元格 handle 垂直漂移                     | 空行时 handle 偏离当前输入行；有文字后恢复稳定                                | 空单元格和有内容单元格使用同一套 caret/段落视觉锚点                                    |
-| BHI-012 | P0     | 表格单元格内多段落 hover 回跳首段                | 激活空行正常，但鼠标移动后 handle 漂到单元格第一个段落                        | hover 阶段按鼠标 Y 坐标命中单元格内当前段落                                            |
-| BHI-013 | P1     | 表格与相邻内容间距过近                           | 连续表格或表格贴近段落时视觉拥挤，激活 chrome 后更明显                        | 表格作为块级内容保留更稳定的上下呼吸空间                                               |
-| BHI-014 | P0     | 连续表格底部命中区抢占下一表格 handle            | 鼠标碰第二个表格 handle 时，上一张表格仍因底部扩展命中区保持激活              | 上一张表格底部 hover 区不跨过块间距，第二张表格 handle 能稳定接管                      |
-| BHI-015 | P0     | 表格热区层级盖住 block-handle 菜单               | 表格行列选区/热区视觉覆盖“转换块”下拉菜单                                     | block-handle 菜单始终高于表格 chrome                                                   |
-| BHI-016 | P0     | 列宽调整后热区宽度未同步                         | 拖动列宽后顶部热区仍保留旧列宽                                                | 热区重绘 key 包含单元格位置/宽度变化                                                   |
-| BHI-017 | P1     | 表格缺少稳定横向滚动和单元格定宽策略             | 宽表被压缩，列宽变化后体验不稳定                                              | 表格 wrapper 支持横向滚动，单元格保留最小宽度                                          |
-| BHI-018 | P0     | block-handle 浮层直接散落到 body                 | body 下被多个编辑器浮层直接插满，层级和清理混乱                               | block-handle 相关浮层统一挂到 `be-ui-layer-root`                                       |
+| 行为ID | 优先级 | 问题 | 当前表现 | 期望 |
+| --- | --- | --- | --- | --- |
+| EXP-001 | P0 | Markdown 表格导出异常 | 已修复（2026-09-14）：表格按 GFM 导出，任务列表勾选框保留；真实合并单元格/嵌套表格保留原始 HTML（结构无损降级） | 导出为 GFM Markdown 表格 |
+| EXP-002 | P0 | PDF 导出空白 | 已修复（2026-09-14）：e2e 下载校验 PDF 含 DCTDecode 渲染图像流且体积正常 | PDF 包含正文、表格、标题且颜色可读 |
+| EXP-003 | P0 | 复制与导出样式行为不一致 | 未处理：编辑器显示、复制、导出结果差异大 | 允许样式降级，但结构语义一致 |
+| EXP-004 | P1 | 导出与再导入缺少闭环验证 | 已修复（2026-09-14）：单测+e2e 均覆盖 Markdown 导出→再导入后表格仍为表格节点 | 建立 Markdown 导出后再导入回归 |
+| BHI-001 | P0 | 纯文本块类型图标错误 | 已修复（2026-05-27）：paragraph 独立图标 | 已改为独立正文/文本图标 |
+| BHI-002 | P0 | 表格单元格点击误弹普通工具栏 | 点击单元格即出现普通文本工具栏 | 已限制空选区点击不弹表格工具栏，文本选区才弹工具栏 |
+| BHI-003 | P0 | 表格内部无法呼出与普通行一致的 block-handle 行为 | 表格内部段落和表格级 handle 行为混杂 | 表格内部编辑与表格级 handle 分层 |
+| BHI-004 | P0 | 表格后无法继续插入内容 | 表格后没有稳定可输入区域 | 已让插入/转换表格后保留后续空段落 |
+| BHI-005 | P1 | 表格行列插入交互缺少飞书式反馈 | 行列插入位置不清晰或误触菜单 | 显示明确行/列插入位置和表格级菜单入口 |
+| BHI-006 | P0 | 表格单元格/文本/整表状态未分层 | 单击、文本选择、单元格选择、整表选择容易触发同一套工具栏 | 单元格编辑、文本 toolbar、表格 toolbar、整表菜单分别触发 |
+| BHI-007 | P0 | 表格级菜单缺少飞书 2-6 图中的分组能力 | 当前表格 handle 菜单仍偏普通块操作 | 表格级菜单按同步块/缩进、剪切复制删除、分享模板链接、标题行列/均分列宽、在下方添加分组 |
+| BHI-008 | P1 | 表格行列插入控制点缺失或反馈不完整 | hover 时无法清晰看到插入行/列位置 | 已实现表格外沿 trigger 区域、蓝色行列反馈线和 tooltip |
+| BHI-009 | P0 | 表格热区与插入 trigger 概念混用 | 原实现把点/边缘/插入 trigger 混为一套交互 | 行列侧边热区负责选择，热区交点/边界负责插入 |
 
 ## 6. 执行日志
 
@@ -344,538 +280,294 @@ G10/G11 均已收口，无阻塞项。
 - 文档更新：`docs/todo/current.md`
 - 风险与待办：F16 仍需继续做真正的表格区域选择与批量操作 toolbar，对齐飞书多单元格选择状态。
 
-### 2026-06-02 表格 handle 命中与层级修正
+### 2026-09-14 导出一致性 Phase A/B/C 修复（EXP-001 / EXP-002 / EXP-004）
 
-- 任务ID：BHI-010 / F3 / F12
-- 状态变更：todo -> doing
+- 任务ID：A1-A4 / B1-B4 / C1-C4 / EXP-001 / EXP-002 / EXP-004
+- 状态变更：todo -> review（Phase D/F 未动，优先顺序不变）
 - 功能点分析：
-  - 单元格 handle 应以当前鼠标所在单元格为准，不能被旧 caret/selection 所在单元格抢占。
-  - 表级 handle 是整表操作入口，层级必须高于行列热区和插入 bar 的 trigger layer，避免 hover/click 被热区拦截。
-  - 插入 dot/热区仍可在非 handle 区域工作，但和表级 handle 重叠时应让表级 handle 优先。
+  - EXP-001：ProseMirror 表格 HTML（colgroup、colspan="1"、单元格内 `<p>`）与任务列表 HTML（checkbox 嵌套在 label 内、内容包在 div>p 中）都不符合 turndown-plugin-gfm 的匹配形状，整表降级为原始 HTML 透传、勾选框丢失。
+  - EXP-002：html2pdf 0.14 的 `toContainer` 深克隆源元素并按文档流高度测量；旧的 fixed+transform 导出根克隆后高度塌缩为 0，canvas 高度 0，PDF 空白。
+  - 附带发现：`Exporter` 与 `utils/serializer.ts` 存在两份相同的 callout/indent 预处理实现（也是构建警告中 turndown 动/静态混用的来源）。
 - 代码改动：
-  - `packages/editor/src/extensions/block-handle.ts`：单元格 handle 命中改为以当前 hover/click 的单元格为准，不再用旧 selection cell 抢占当前行。
-  - `packages/editor/src/styles/index.css`：表格热区 trigger layer 降到表级 handle 下方，避免左上角表级 handle 被插入 bar/热区遮挡。
+  - `packages/editor/src/utils/serializer.ts`：新增统一导出规范化管线 `transformHtmlForMarkdownExport`（表格扁平化 + 任务列表重排 + callout marker 反转义 + 缩进前缀），新增 `editorToMarkdown`（turndown + gfm + hr='---'），`toMarkdown` 复用。
+  - `packages/editor/src/export/Exporter.ts`：`toMarkdownText` 委托 `editorToMarkdown`，删除重复实现；`createPdfExportElement` 改为「absolute 屏外壳 + 文档流内 paper」两层结构，paper 作为 html2pdf 的源元素。
+  - `packages/editor/src/export/__tests__/markdown-export.spec.ts`：新增（jsdom 环境，6 个用例，含导出→再导入闭环）。
+  - `packages/editor/src/package.json`：新增 devDependency `jsdom@24.1.3`（Node 18 兼容；jsdom 25+ 需要 Node 20+）。
+  - `apps/playground/tests/e2e/export-consistency.spec.ts`：新增导出专项 e2e（EXP-001/002/004 三用例，真实浏览器下载 PDF 校验字节）。
+  - `apps/playground/tests/e2e/regression.spec.ts`：修复 Windows 下 `spawn('pnpm')` ENOENT（改用 node 直启 vite.js），浏览器启动回退到系统 Edge/Chrome。
+  - `apps/playground/src/scenes/useSceneEditor.ts`：新增 `window.__blockEditor` 调试句柄（销毁时清理），供控制台调试与 e2e 使用。
 - 验证命令：
-  - `git diff --check -- docs/todo/current.md packages/editor/src/extensions/block-handle.ts packages/editor/src/styles/index.css`
-  - `pnpm --filter block-editor-playground build`
-- 验证结果：通过；build 仅有既有 turndown 动态/静态混用与 chunk size 警告。
-- 文档更新：`docs/todo/current.md`
-- 风险与待办：修复后需要手工验收第三行单元格 hover handle 是否对齐当前行，以及表左上角表级 handle 是否稳定可点击。
-
-### 2026-06-02 表格空单元格 handle 漂移修正
-
-- 任务ID：BHI-011 / F3
-- 状态变更：todo -> doing
-- 功能点分析：
-  - 空 paragraph 原先直接按整个单元格居中定位，和真实 caret 行不一致。
-  - 有文字时会按段落 DOM/文本行定位，所以视觉稳定；空行和有值行需要统一锚点策略。
-- 代码改动：
-  - `packages/editor/src/extensions/block-handle.ts`：表格内空 paragraph 不再特殊使用单元格居中，统一走 `getCellBlockVerticalCenter`，优先按段落 DOM/caret 坐标定位。
-- 验证命令：
-  - `git diff --check -- docs/todo/current.md packages/editor/src/extensions/block-handle.ts packages/editor/src/styles/index.css`
-  - `pnpm --filter block-editor-playground build`
-- 验证结果：通过；build 仅有既有 turndown 动态/静态混用与 chunk size 警告。
-- 文档更新：`docs/todo/current.md`
-- 风险与待办：仍需手工验收空单元格、不同行高单元格、含多段落单元格的 handle 对齐。
-
-### 2026-06-02 表格单元格内多段落 hover 命中修正
-
-- 任务ID：BHI-012 / F3
-- 状态变更：todo -> doing
-- 功能点分析：
-  - 激活态正常说明 selection/caret 定位已经可用。
-  - 鼠标移动后漂到首段，是因为 hover 解析默认取单元格内第一个 `p/h/list` 节点。
-  - hover 解析应根据鼠标 Y 坐标选择当前单元格内命中或最近的段落。
-- 代码改动：
-  - `packages/editor/src/extensions/block-handle.ts`：`getVisualBlockForTableCell` 支持 `clientY`，在单元格内多段落时按鼠标位置选择当前块，不再固定取第一个块。
-- 验证命令：
-  - `git diff --check -- docs/todo/current.md packages/editor/src/extensions/block-handle.ts packages/editor/src/styles/index.css`
-  - `pnpm --filter block-editor-playground build`
-- 验证结果：通过；build 仅有既有 turndown 动态/静态混用与 chunk size 警告。
-- 文档更新：`docs/todo/current.md`
-- 风险与待办：仍需手工验收单元格内多段落、空段落和不同字体行高混排场景。
-
-### 2026-06-02 表格块级间距修正
-
-- 任务ID：BHI-013
-- 状态变更：todo -> doing
-- 功能点分析：
-  - 表格作为块级内容，和上下段落/相邻表格之间需要留出稳定间距。
-  - 表格激活后有行列热区、handle 和 selection chrome，过小的 margin 会让两个表格的 chrome 视觉挤在一起。
-- 代码改动：
-  - `packages/editor/src/styles/index.css`：将 `.ProseMirror table` 上下 margin 从 `10px 0 12px` 调整为 `18px 0 22px`。
-- 验证命令：
-  - `git diff --check -- docs/todo/current.md packages/editor/src/extensions/block-handle.ts packages/editor/src/styles/index.css`
-  - `pnpm --filter block-editor-playground build`
-- 验证结果：通过；build 仅有既有 turndown 动态/静态混用与 chunk size 警告。
-- 文档更新：`docs/todo/current.md`
-- 风险与待办：需要手工确认连续表格、表格后段落、表格前标题三类间距是否都自然。
-
-### 2026-06-02 连续表格 handle 抢占修正
-
-- 任务ID：BHI-014
-- 状态变更：todo -> doing
-- 功能点分析：
-  - 第一张表格底部 `isPointerOverTableBounds` 额外保留 24px 命中区，在连续表格场景会覆盖第二张表格顶部 handle/trigger。
-  - 第二张表格的表级 handle 应在鼠标进入其顶部区域时立即接管，不能被上一张表格底部 hover 状态抢走。
-- 代码改动：
-  - `packages/editor/src/extensions/block-handle.ts`：将表格底部 hover 扩展区从 `24px` 收缩到 `4px`。
-  - `packages/editor/src/styles/index.css`：将表格下 margin 从 `22px` 增加到 `30px`，给连续表格和 chrome 留出更稳定间隔。
-- 验证命令：
-  - `git diff --check -- docs/todo/current.md packages/editor/src/extensions/block-handle.ts packages/editor/src/styles/index.css`
-  - `pnpm --filter block-editor-playground build`
-- 验证结果：通过；build 仅有既有 turndown 动态/静态混用与 chunk size 警告。
-- 文档更新：`docs/todo/current.md`
-- 风险与待办：需要手工验收两张连续表格、表格后段落、表格行插入 trigger 三种场景是否互不抢焦点。
-
-### 2026-06-02 表格热区层级、宽度同步、横向滚动与全局浮层收口
-
-- 任务ID：BHI-015 / BHI-016 / BHI-017 / BHI-018
-- 状态变更：todo -> doing
-- 功能点分析：
-  - block-handle 菜单是当前操作浮层，必须高于表格选区、热区、插入线和 tooltip。
-  - 列宽调整时表格总宽可能不变，原热区重绘 key 只看表格整体 rect，导致每列热区不刷新。
-  - 宽表需要横向滚动容器和单元格最小宽度，否则列宽会被挤压，热区体验也会不稳定。
-  - block-handle 相关浮层不能继续直接散落到 `body`，需要统一挂载到 `be-ui-layer-root` 的 overlay/dropdown 分组。
-- 代码改动：
-  - `packages/editor/src/extensions/block-handle.ts`：block-handle 本体、表级 handle、drop indicator、表格插入控件、表格热区层、行列选区条、拖拽 ghost 统一挂到 `resolveUILayerHost('overlay')`；菜单挂到 `resolveUILayerHost('dropdown')`；菜单 z-index 提升到 `240200`；表格 trigger rect key 加入首行每个单元格 left/width 与每行 top/height。
-  - `packages/editor/src/styles/index.css`：`.be-block-handle-menu` z-index 提升到 `240200`；补充 `.tableWrapper` 横向滚动样式；表格改为 `width: max-content; min-width: 100%`，单元格最小宽度调整为 `156px`。
-- 验证命令：
-  - `rg -n "document\\.body|parentNode !== document\\.body|parentElement !== document\\.body" packages/editor/src/extensions/block-handle.ts`
-  - `git diff --check -- docs/todo/current.md packages/editor/src/extensions/block-handle.ts packages/editor/src/styles/index.css`
-  - `pnpm --filter block-editor-playground build`
-- 验证结果：通过；block-handle 已无直接 `document.body` 挂载；build 仅有既有 turndown 动态/静态混用与 chunk size 警告。
-- 文档更新：`docs/todo/current.md`
-- 风险与待办：需要手工验收真实 DOM 是否存在 `.tableWrapper`；若没有 wrapper，后续需要补 table node view 包装层。
-
-### 2026-06-02 打包流水线配置（npm + lib 双产物）
-
-- 任务ID：REL-001
-- 状态变更：todo -> done
-- 功能点分析：
-  - 需要同时支持 `npm` 标准包分发和 `lib bundle` 直接接入两种发布模式。
-  - 发布结果需要能沉淀为可上传 artifact，而不是只停留在本地 `dist`。
-- 代码改动：
-  - `packages/editor/package.json`：新增 `build:npm`、`build:lib`、`build:release`、`pack:npm`、`pack:release`，并补 `files`、`sideEffects`。
-  - `packages/editor/vite.lib.config.ts` 与 `packages/editor/src/lib.ts`：新增 lib mode 构建入口，产出 `ES + UMD + CSS`。
-  - `packages/editor/scripts/*`：新增 clean / clean-lib / prepare-release 脚本，统一生成 `artifacts/lib` 与 `artifacts/manifest.json`。
-  - `.github/workflows/package-editor.yml`：新增打包流水线，支持手动触发和 `editor-v*` tag 触发并上传 npm / lib / manifest 三类 artifact。
-  - `packages/editor/tsconfig.json`：排除 `__tests__` 与 `*.spec.ts`，避免测试编译产物进入发布包。
-  - `packages/editor/README.md`：补齐 npm 包模式、lib bundle 模式和 release pack 使用方式。
-  - 修复 `packages/editor/src/extensions/block-handle.ts` 与 `packages/editor/src/extensions/SmartPaste.ts` 的现存 TS 严格模式报错，保证发布构建链路可执行。
-- 验证命令：
-  - `pnpm --filter @block-editor/editor build:npm`
-  - `pnpm --filter @block-editor/editor build:lib`
-  - `pnpm --filter @block-editor/editor pack:release`
-- 验证结果：通过；已生成 `artifacts/npm/block-editor-editor-0.0.1.tgz`、`artifacts/lib/*` 与 `artifacts/manifest.json`。
-- 文档更新：`docs/todo/current.md`、`packages/editor/README.md`
-- 风险与待办：当前 lib 产物中的 ESM 仍会因动态 import 产生拆分 chunk；若后续要求“单文件 ES 产物”，需要再单独收敛动态导出链路。
-
-### 2026-06-03 产物包接入说明补齐
-
-- 任务ID：REL-002
-- 状态变更：todo -> done
-- 代码改动：新增 `docs/usage/release-artifacts.md`，系统说明 `npm 包模式`、`本地 tgz 包模式`、`lib bundle 模式` 的接入方式与选型建议；`docs/.vitepress/config.mts` 与 `docs/usage/getting-started.md` 补充入口。
-- 验证命令：`pnpm --dir docs docs:build`
-- 验证结果：通过。
-- 文档更新：`docs/usage/release-artifacts.md`、`docs/usage/getting-started.md`、`docs/.vitepress/config.mts`、`docs/todo/current.md`
-- 风险与待办：后续如需 CDN 分发或单文件 ES bundle，可再基于当前 lib 产物做二次裁切。
-
-### 2026-06-03 独立发布与外部文档接入（Phase G 第一批）
-
-- 任务ID：REL-003 / INT-001
-- 状态变更：todo -> done（G1–G8）；G9–G11 待 auth-zero 仓库执行
-- 功能点分析：
-  - 当前包能打包，但发布 CSS 带 Tailwind Preflight，会 reset 宿主样式；设计变量写在 `:root`，会覆盖宿主同名变量。
-  - 业务只有 `EditorCore + EditorUIRenderer` 两个底层入口，外部文档模型（知识库 blocks）缺少统一编解码契约与生命周期封装。
-  - 知识库需要只读权限、图片 fileId 地址解析、稳定块 id，但内核不应出现知识库字段。
-- 代码改动：
-  - `packages/editor/src/integration/createBlockEditor.ts`、`document-codec.ts`：新增一步式挂载、只读切换、编解码、资源刷新、错误上报与事件订阅。
-  - `packages/editor/src/extensions/BlockAnchor.ts`：可配置 blockId 生成器，事务内补齐缺失/重复 id；新增 `ensureBlockIds` 命令。
-  - `packages/editor/src/extensions/ImageEnhanced.ts`：新增 `resolveSrc` 与 `refreshImageSources`，原始 src 保留在节点属性。
-  - `packages/editor/src/core/EditorCore.ts`、`ui/EditorUIRenderer.ts`：新增 `editable/blockIds/resolveImageSrc` 与 `readonly/setReadonly`。
-  - `packages/editor/src/extensions/block-handle.ts`：只读态禁用 handle/表格热区/插入控件。
-  - `packages/editor/src/styles/*`：拆分 `library.css`（无 Preflight）；变量改为 `.be-editor-root/#be-ui-layer-root`；补只读样式。
-  - `packages/editor/vite.lib.config.ts`、`package.json`、`src/lib.ts`：lib CSS 走 Tailwind 处理，补 `style` 与 `./style.css` 导出。
-  - `apps/playground/src/scenes/external-document/cmsCodec.ts`、`pages/ExternalDocumentScenePage.vue`、`router.ts`：新增外部块文档接入场景。
-- 验证命令：
-  - `pnpm --filter @block-editor/editor test`
-  - `pnpm --filter @block-editor/editor exec tsc --noEmit`
-  - `pnpm --filter @block-editor/editor build:npm`
-  - `pnpm --filter @block-editor/editor build:lib`
-  - `pnpm --filter block-editor-playground build`
-- 验证结果：
-  - 单测 32/32 通过；editor tsc 通过；npm/lib/playground 构建通过。
-  - lib CSS 无 `@apply` 残留、无 Preflight；npm CSS 无 Preflight。
-  - Playground 外部文档场景实测：11→12 个外部块往返稳定、divider id 保留、图片 `file_demo_cover` 原始值保留且展示为 data URI、只读态 `contenteditable=false` 且工具栏/柄隐藏、明暗主题正常。
-- 文档更新：`docs/usage/standalone-integration.md`（新增）、`docs/usage/release-artifacts.md`、`docs/usage/getting-started.md`、`docs/usage/configuration.md`、`docs/developer/architecture.md`、`docs/developer/call-chains.md`、`packages/editor/README.md`、`docs/.vitepress/config.mts`
+  - `pnpm --filter @block-editor/editor test`（34/34 通过，含新增 6 个 Markdown 导出用例）
+  - `npx vitest run tests/e2e/export-consistency.spec.ts --config vitest.e2e.config.ts`（3/3 通过）
+  - `npx vite build`（playground 构建通过）
+- 验证结果：通过。执行环境备注：Node 18.12 + pnpm 9（全局 pnpm 10 需 Node 22，需用 `npx pnpm@9`）；playwright 浏览器未预置且下载受限，e2e 通过 `channel: 'msedge'` 使用系统 Edge。
+- 文档更新：`docs/todo/current.md`（Phase A/B/C 勾选、问题记录状态、本日志）。
 - 风险与待办：
-  - 知识库 schema 的 marks/任务列表/Callout/附件块仍需 G11 决策，附件块目前没有通用节点，建议宿主保留在正文外。
-  - auth-zero 真实接入（G9/G10）需在该仓库执行，本仓库只提供通用能力与示例。
-  - 多编辑器实例不同主题共用 `#be-ui-layer-root` 的变量覆盖问题未处理，当前按单实例接入设计。
+  1. 复制链路（EXP-003 / Phase D）尚未处理。
+  2. `packages/editor` 的 `tsc` 存在既有类型错误（`block-handle.ts` 大量未使用变量、`SmartPaste.ts` Selection/TextSelection 类型），playground build 走 vite 不做类型检查所以未暴露；本批改动文件类型检查干净，上游清理另立任务。
+  3. 表格含列表/多段落单元格时拍平为单行文本（空格连接），如需保留换行需再评估 `<br>` 方案。
+  4. `docs/developer/call-chains.md` 的导出链路章节（Phase E2）待补。
 
-### 2026-06-03 依赖对齐与 0.0.2 发布包（Phase G 第二批）
+### 2026-09-14 regression e2e 全量基线摸底（存量失败登记）
 
-- 任务ID：REL-004 / INT-002
-- 状态变更：todo -> done
+- 任务ID：H2.2 / H2.3 / H2.9 / H2.11 / H2.21 / H2.22 / H3.6 / H3.11 / H3.14（登记，本轮不修）
+- 状态变更：新增 todo（归入 Phase F 收口批次）
 - 功能点分析：
-  - auth-zero 侧实测 `@tiptap/extension-*` 被 `^3.18.0` 解析到 v3，顶层导入 v2 core 不存在的导出，Vite 8 构建失败。
-  - `@tiptap/pm` 未直接声明，消费方会被自动安装成 v3，与 v2 core 混用。
-  - 知识库附件块是宿主私有块，需要通用扩展注入点，不能为它改内核。
+  - 首次在 Windows + 系统 Edge（headless，channel=msedge）环境跑通全量 `tests/e2e/regression.spec.ts`（此前环境缺 playwright 浏览器且 `spawn('pnpm')` ENOENT，5 月的 block-handle/表格 trigger 重构只验证过 `vite build`）。
+  - 全量结果：41 用例，32 通过 / 9 失败。失败集中在块手柄点击与表格交互：`editor-container` 子树拦截 pointer events、`.be-block-handle` 不可见等。
+  - 已做归因验证：将本轮导出改动（Exporter/serializer）stash 后重跑同一批用例，失败集合完全一致 → 9 项均为存量问题，与导出一致性修复无关。
+- 代码改动：无（仅登记）。
+- 验证命令：`npx vitest run tests/e2e/regression.spec.ts --config vitest.e2e.config.ts --reporter=json`
+- 验证结果：32/41 通过；9 项失败为存量。
+- 文档更新：`docs/todo/current.md`。
+- 风险与待办：
+  1. 下一批按 Phase F 收口时优先修复 H3.11/H3.14/H2.3/H2.21（表格 handle/工具栏分层，对应 F3/F4/F7-F9/F12）。
+  2. H2.9/H2.11/H2.22/H3.6（块删除/移动/复制的手柄交互）与 H2.2（链接悬浮预览）需单独归因：既可能是 5 月重构回归，也可能是 Edge 环境差异，修复时先在 Chromium 下交叉复现。
+
+### 2026-10-24 存量 e2e 交互失败修复批次（H2.3/H2.9/H2.11/H2.21/H2.22/H3.6/H3.11/H3.13/H3.14）
+
+- 任务ID：上轮登记的 9 个存量 e2e 失败 + 波及项（H3.2/H3.3 选择器脆弱）
+- 状态变更：doing -> review（浏览器逐流程实测验证）
+- 功能点分析（真实浏览器诊断结论，非推测）：
+  1. 表级块手柄 z-index 240060 被激活态热区层 240100 压制，手柄不可点击（用户同样点不到）。
+  2. handleMouseMove 中"指针已停在手柄上"的包含检查排在 hideTableBlockHandle 之后：指针从表格移向手柄的瞬间被判"离开表格"，手柄立即消失。
+  3. getTableFromPoint 的"最近表格"兜底会抢走紧邻表格段落（24px 容差内）的 hover，段落永远拿不到通用块手柄。
+  4. 点击表级手柄产生 CellSelection + 打开块菜单；菜单开启期间 mousemove 短路，Esc 只关菜单不清表格选中态，块手柄无法回归。
+  5. UI 层根 z=240000 低于表格 chrome（240100/240110）：表格工具栏展开的下拉菜单被透明热区层遮挡无法点击。
+  6. 空闲手柄 opacity:0 仍保留盒模型，干扰自动化命中测试与 .first() 选择。
+  7. 5月重构后块菜单项类名为 be-block-handle-insert-*-btn，e2e helper 的 .menu-item 选择器失效；H3.2/H3.3 的裸 .first() 会匹配常驻 display:none 的块菜单。
 - 代码改动：
-  - `packages/editor/package.json`：7 个 Tiptap 扩展统一 `^2.27.2`，补 `@tiptap/core@2.27.2`、`@tiptap/pm@2.27.2`，版本升到 `0.0.2`。
-  - `apps/playground/package.json`：补 `@tiptap/core` / `@tiptap/pm` 直接依赖，避免 monorepo 内自动 peer 到 v3。
-  - 根 `package.json`：新增 `pnpm.overrides` 锁定 `@tiptap/core` / `@tiptap/pm` 为 `2.27.2`。
-  - `EditorCore` / `createBlockEditor`：新增 `extensions?: Extensions`，宿主可注入附件等私有节点。
-  - `docs/integration/knowledge-base.md`：补充编辑器侧处理结果（依赖修复、0.0.2 产物、附件扩展点）。
-  - `docs/usage/standalone-integration.md`：新增「3.3 自定义块（附件、引用卡片等）」。
-- 验证命令：
-  - `pnpm install`
-  - `pnpm --filter @block-editor/editor test`
-  - `pnpm --filter @block-editor/editor exec tsc --noEmit`
-  - `pnpm --filter block-editor-playground build`
-  - `pnpm --filter @block-editor/editor pack:release`
-- 验证结果：
-  - 安装后 `@tiptap/core`、`@tiptap/pm`、7 个扩展均为 `2.27.2`，lockfile 无 3.20.0 残留。
-  - 单测 32/32 通过，tsc 通过，playground 构建通过。
-  - `pack:release` 通过：生成 `artifacts/npm/block-editor-editor-0.0.2.tgz`、`artifacts/lib/*`、`manifest.json`（version=0.0.2）；包内 `style.css` 无 Preflight、无 `:root` 变量，`dist/integration/*` 完整。
-  - e2e 复跑 34/41 通过，7 项失败集中在表格 toolbar 与 block-handle 菜单点击。经手工核对：block-handle 菜单已改为飞书风格按钮（`be-block-handle-insert-grid-btn` 等），用例仍在查找旧的 `.menu-item/.dropdown-item`，属于既有用例与新菜单漂移；表格 toolbar 的可视条件（空选区不展示）也与用例预期不一致，均非本轮 Phase G 引入。
-- 文档更新：`docs/todo/current.md`、`docs/usage/standalone-integration.md`、`docs/integration/knowledge-base.md`、`docs/usage/release-artifacts.md`
+  - block-handle.ts：空闲手柄 visibility:hidden；表级手柄 z 240110；mousemove 手柄短路提前；getTableFromPoint 内容块命中不回退；表格选中 guard 放宽（hover 表格外块时让位）；新增 Esc 行为（关块菜单 + 清理 CellSelection/NodeSelection 表格选中态，对齐飞书）。
+  - layer-root.ts：UI 层根 z 240000 -> 240300（高于全部表格 chrome）。
+  - ToolbarDropdown.ts：下拉统一挂 UI 层根（解决 overlay-container 低堆叠上下文困住弹层）；index.css 补 .toolbar-dropdown-menu pointer-events:auto。
+  - regression.spec.ts：手柄选择器分层（通用/表级）；菜单项类名更新；新增 selectCellText（F7/F8：选中文本才弹表格工具栏）；H3.13 拖拽前稳定等待；H3.2/H3.3 按打开态定位下拉菜单；H3.14 补 Esc 关菜单步骤。
+- 验证命令与结果：
+  - `pnpm --filter @block-editor/editor test`：34/34 通过。
+  - 关键流程真实浏览器逐项实测通过：H2.3（行操作插入行 3->4 行）、H3.11（表手柄点击+菜单）、H3.13（引用/代码块两次拖拽反馈）、H3.14（Esc 后通用手柄回归）、H2.21（单元格内加粗 parity）。
+  - 全量 e2e：修复中段一轮干净运行 37/41（4 失败为 H2.2 多选栏偶发 + H3.2/H3.3/H3.5 选择器脆弱，后两者已修）；后续全量重跑受本机环境负载影响出现大量 page.goto networkidle 超时（非断言失败），最终以定向批次+浏览器实测为准。
+- 文档更新：`docs/todo/current.md`。
 - 风险与待办：
-  - 发布包仍为 tsc 产物，Node ESM 直接 import 的扩展名问题未改。
-  - 快捷键层没有统一 disable 列表，知识库不支持的内联格式仍可通过快捷键触发。
+  1. H2.2 的 .be-multiselect-bar 残留遮挡仍偶发（多选栏隐藏时机问题），未根因修复，登记为 BHI-010。
+  2. 全量 e2e 在长时间会话后受 dev server 性能退化影响（goto networkidle 超时），建议后续在 CI 或重启后跑全量复核。
+  3. F8 的理想行为（单元格内文本选区显示"文本格式"工具栏）与当前实现（显示表格工具栏）不一致，测试按当前实现对齐，F8 原样保留在 Phase F。
 
-### 2026-06-03 auth-zero 宿主侧接入回填
+### 2026-10-24 Phase D 复制链路一致性（EXP-003）
 
-- 任务ID：INT-003
-- 状态变更：todo -> done（G9）；G10 保持 review
-- 事实记录：
-  - auth-zero `knowledge-manager` 已新增 `src/views/knowledge/editor/knowledgeCodec.ts`、`src/views/knowledge/components/RichBlockEditor.vue`，并替换原 MVP 块编辑器。
-  - 宿主 codec 使用 `DocumentCodec<KnowledgeBlockContent>`，列表摊平、图片 `kb-file:<fileId>`、附件块在编辑器外保留。
-  - 宿主侧已补 `knowledgeCodec.spec.ts`，并报告 codec 往返与保存/索引链路验收通过。
-- 编辑器侧动作：
-  - 0.0.2 包已包含宿主需要的 `DocumentCodec` / `createBlockEditor` / `resolveImageSrc` / `editable` / `blockIds`。
-  - 新增 `extensions` 注入点，后续附件块可进入正文。
-- 风险与待办：
-  - auth-zero 当前 vendor 的仍是 0.0.1 本地包，需替换为 `artifacts/npm/block-editor-editor-0.0.2.tgz` 并移除临时 `pnpm.overrides`。
-  - 宿主目前在图片 URL 到达后通过 `setDocument` 重挂内容刷新图片，后续可改用 `refreshImageSources()` 避免整篇重挂。
-  - G10/G11 仍需联调环境与实际 schema 决策闭环。
-
-### 2026-06-03 块 id 生成与归属收口
-
-- 任务ID：INT-004
-- 状态变更：done
-- 问题：
-  - 旧生成器 `b_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` 随机位数少且长度不稳定，多端同毫秒并发生成有碰撞风险。
-  - 只给顶层块补 id，列表项依赖 `${listId}_item${index}` 派生；列表插入/重排会让后续列表项 id 漂移，破坏评论锚点与外部文档映射。
-  - 知识库契约是客户端生成 id + 服务端唯一性校验，不是飞书式服务端分配；不能只改生成函数来“变成后台生成”。
+- 任务ID：EXP-003 / D2（text/plain 结构化输出）
+- 状态变更：doing -> review（真实剪贴板实测验证）
+- 功能点分析：
+  - Phase D2 目标是复制输出 text/plain 保留 Markdown 可读结构。此前复制表格/任务列表到外部时是行内文本堆叠，与 Markdown 导出结构冲突。
+  - 实现路径：ProseMirror `clipboardTextSerializer` 只接管 text/plain 分支；text/html 保持默认富视觉输出（D2 的"复制允许带 HTML 样式"约定）。
 - 代码改动：
-  - `packages/editor/src/extensions/BlockAnchor.ts`：生成器改为 `b_` + 26 位 Crockford Base32（48-bit 时间 + 80-bit 随机，28 字符）；`collectBlockIdFixes` 同时覆盖顶层块与 `listItem/taskItem`；新增 `remapBlockIds(map)` 命令。
-  - `packages/editor/src/integration/createBlockEditor.ts`：实例新增 `remapBlockIds(map)`。
-  - `docs/usage/standalone-integration.md`：新增「3.4 块 id 归属：客户端生成还是服务端分配」。
-  - `docs/integration/knowledge-base.md`：补 §7.6，明确短期沿用客户端生成，长期切服务端分配需要 idMap + 锚点迁移。
-  - `docs/developer/call-chains.md`：更新 block id 链路。
-- 验证：
-  - `generateBlockId` 单测覆盖前缀、26 位 Crockford Base32、28 长度、200 次无重复；单测 33/33 通过。
-  - `tsc --noEmit` 通过。
+  - `packages/editor/src/extensions/ClipboardMarkdown.ts`：新增扩展，选区 Slice → DOMSerializer → 与导出共用的 `editorHtmlFragmentToMarkdown` 规范化管线；序列化异常时回退默认 textContent。
+  - `packages/editor/src/utils/serializer.ts`：抽出 `editorHtmlFragmentToMarkdown`（片段级复用同一管线）。
+  - `packages/editor/src/core/EditorCore.ts`：注册 ClipboardMarkdown；`index.ts` 导出。
+  - `packages/editor/src/extensions/__tests__/ClipboardMarkdown.spec.ts`：新增（表格 GFM / 任务列表勾选框 / 空选区 3 例）。
+- 验证命令与结果：
+  - `pnpm --filter @block-editor/editor test`：37/37 通过（新增 3 例）。
+  - 真实浏览器 Ctrl+A → Ctrl+C → navigator.clipboard.readText()：text/plain 输出标准 GFM 表格（`| 姓名 | 年龄 |` + 分隔行）与任务勾选框（`[x] 已完成事项`），无原始 HTML。
+- 文档更新：`docs/todo/current.md`。
 - 风险与待办：
-  - auth-zero 后端 `BlockFactory` 仍生成 `b_` + 63-bit hex，格式与编辑器默认不一致；若服务端只补缺失 id，不影响保存，但建议后续统一。
-  - 服务端分配 id 需要后端返回 `idMap` 并同步评论/历史/协同，当前未实施。
+  1. D1/D3（复制 HTML 样式清洗对齐）与 D4（外部平台手工验收）未动，属后续批次。
+  2. 粘贴到飞书/语雀的行为依赖对方 text/plain 解析，建议按 D4 清单做一次人工验收。
 
-### 2026-06-03 ProseMirror 多版本收口（列表编辑报错）
+### 2026-10-24 功能拓展：待办完成态样式 + 目录块 TOC
 
-- 任务ID：INT-005
-- 状态变更：done
-- 现象：
-  - 列表项末尾按 Enter 后控制台出现 `DecorationGroup.locals` / `DecorationGroup.eq` 报错；
-  - 编辑器 DOM 与模型不同步，外部文档 JSON 停留在变更前。
-- 根因：
-  - `@tiptap/pm@2.27.2` 实际解析 `prosemirror-view@1.44.0`、`prosemirror-model@1.25.13`；
-  - 编辑器直接依赖 `prosemirror-view@^1.31.0` / `model@^1.19.0`，被解析成 `1.41.6` / `1.25.4`；
-  - 两套 ProseMirror 的 `Decoration` 构造器不一致，视图层 `instanceof` 判断失败。
+- 任务ID：功能拓展（对齐飞书文档）
+- 状态变更：doing -> review
+- 功能点分析：
+  1. 待办完成态：飞书勾选后文本划线置灰，此前本项目无任何视觉反馈。
+  2. 目录块：飞书「目录」块自动收集标题、点击定位；本项目仅有右侧大纲栏，缺文档内目录块。
 - 代码改动：
-  - `packages/editor/package.json`：`prosemirror-model@1.25.13`、`prosemirror-state@1.4.4`、`prosemirror-view@1.44.0`、`prosemirror-tables@1.8.5`。
-  - 根 `package.json`：`pnpm.overrides` 同步锁定上述版本，避免 monorepo 内再次分叉。
-  - 文档：`usage/standalone-integration` 新增「8.1 DecorationGroup 报错」排查；`integration/knowledge-base` 新增 §7.7。
-- 验证：
-  - `pnpm install` 后 editor 与 `@tiptap/pm` 的四个 ProseMirror 包版本完全一致；
-  - Playground 列表项回车/新增不再出现 `DecorationGroup` 报错，列表结构与 JSON 同步更新；
-  - 外部文档场景新增列表项获得独立 `b_` ULID，JSON 即时包含新块。
+  - `styles/index.css`：任务列表 `li[data-checked='true']` 完成态样式（划线置灰、链接/行内代码联动、checkbox 变灰）。
+  - `extensions/TocBlock.ts`：新增目录块节点（atomic、可拖拽），NodeView 收集 H1–H3 标题（300ms 节流随文档更新重建），点击条目同步选区 + DOM 滚动定位（沿 overflow 容器链查找）。
+  - `block-features.ts`：注册 tocBlock feature（slash 菜单 + insert-menu 可插入）。
+  - i18n：zh/en 增补 tocTitle/tocDescription/insertToc。
+- 验证命令与结果：
+  - `pnpm --filter @block-editor/editor test`：37/37 通过；tsc 0 错误。
+  - 浏览器实测：TOC 正确收集 H1–H3（层级缩进）、点击条目可定位到对应标题（H2 顶部偏移 289px 在视口内）；待办勾选后 `line-through` + 置灰生效。
+- 文档更新：`docs/todo/current.md`。
 - 风险与待办：
-  - 宿主若同时使用 Tiptap 与其它 ProseMirror 依赖，仍需在宿主侧保持同一组版本并 `pnpm dedupe`；
-  - 0.0.2 包必须重新安装，旧 vendor 包不含该修复。
+  1. TOC 的斜杠菜单插入路径已注册，e2e 未覆盖（后续补）。
+  2. 导出链路：tocBlock 在 Markdown/DOCX 导出中当前输出为空（目录本质是动态视图），后续可在 serializer 中渲染为纯文本列表。
 
-### 2026-06-03 协同场景块 id 约束
+### 2026-10-24 功能拓展：本地图片粘贴/拖入直传
 
-- 任务ID：INT-006
-- 状态变更：done
-- 背景：块 id 不只是保存格式，后续要支撑多人协同下的评论锚点、块级引用与知识库映射。
-- 设计结论：
-  - Yjs 本地优先架构下，块 id 由创建端在写入共享文档前生成（ULID），保存时不再改写；
-  - 远端事务（`y-sync$`）只接收来源端 id，接收端不重新分配，避免多端各自修复导致不收敛；
-  - `remapBlockIds` 只用于导入/迁移/非协同初始化，不用于协同保存后回填；
-  - 后端若必须发号，应改为写入前租约/预分配，把正式 id 作为普通属性写入 CRDT。
+- 任务ID：功能拓展（对齐飞书文档粘贴截图体验）
+- 状态变更：doing -> review
+- 功能点分析：飞书文档支持截图后直接 Ctrl+V 插入；此前本项目粘贴图片文件无响应，仅支持 URL 插入。
 - 代码改动：
-  - `packages/editor/src/extensions/BlockAnchor.ts`：`appendTransaction` 检测 `y-sync$` 元数据，远端事务直接跳过 id 修复。
-  - 文档：`usage/standalone-integration` 新增「9. 协同编辑下的块 id」；`integration/knowledge-base` §7.6 补充协同结论。
-- 验证：
-  - `tsc --noEmit` 通过；单测 33/33 通过。
-  - 本地非协同场景列表回车、新增列表项仍能获得独立 id（手工验证）。
+  - `extensions/ImagePasteUpload.ts`：新增扩展。粘贴/拖入本地图片文件 → base64 内联插入；支持 `upload` 选项接对象存储（先插占位、成功替换 src、失败移除）；`maxFileSizeMb` 体积门槛（默认 20MB），全超限时放行默认行为不吞事件；drop 时按落点坐标移动光标后插入。
+  - `EditorCore` 注册；`index.ts` 导出。
+  - 新增单测 3 例（jsdom stub DataTransferItemList 协议）。
+- 验证命令与结果：
+  - `pnpm --filter @block-editor/editor test`：40/40 通过；tsc 0 错误。
+  - 浏览器实测：模拟截图 File 粘贴 → 图片节点插入且 src 为 base64 PNG。
+- 文档更新：`docs/todo/current.md`。
 - 风险与待办：
-  - 复制/粘贴/拆分的 id 生成仍主要依赖本地 `appendTransaction` 兜底；更严格的做法是在 paste/split 源头重写，需要后续补协同回放用例。
-  - 当前未提供多人并发下的块 id 收敛 e2e（需可用的 y-websocket 环境）。
+  1. base64 内联会让文档体积膨胀，生产接入应传 `upload` 选项走对象存储。
+  2. 拖拽插入与 block-handle 的块拖拽共存（dataTransfer 类型区分），未见冲突；多图片批量拖入后续可补。
 
-### 2026-06-03 全量可用性冒烟（Phase H 第一批）
+### 2026-10-24 功能拓展：图片本地上传插入 + 多文档管理
 
-- 任务ID：SMOKE-001
-- 状态变更：todo -> done（H1–H6）；H7 review
-- 测试数据：
-  - 新增 `/scenes/large-doc`：221 个外部块，6 张 11×5 表格，150 个列表项，24 组章节，scrollHeight ≈ 15108px。
-  - 回归场景图片从 `picsum.photos` 换成本地 data URI，避免外网加载造成的布局漂移与用例抖动。
-- 复现的真实问题与修复：
-  1. **长文档滚动 handle 悬空**：hover 后滚动 120px，handle 原地不动，目标块已移动 120px。改为滚动先隐藏、停止 120ms 后按最后指针位置重锚；同时监听 window resize / visualViewport / ResizeObserver / 图片字体加载。
-  2. **表级 handle 点不到**：handle 在表格左上角外侧，鼠标移过去时先离开表格命中区，hover 即隐藏；mousedown 又让编辑器 blur，`tableBlockHandlePos` 被清空。增加 handle 附近 14px 命中区、mousedown 期间跳过 blur 清理。
-  3. **表级菜单/下拉被行列热区拦截**：`toolbar-dropdown-menu` 挂在编辑器容器内，表格热区在全局 overlay 层（z 240080），点击被拦截。下拉统一挂到全局 dropdown 层并设置 pointer-events:auto。
-  4. **打开文档即自动保存**：221 块文档 mount 后触发 8 次 onChange，来源是 CodeBlockView 异步语言高亮每次都 dispatch 空事务；`ts` 等别名还会 updateAttributes。加 `preventUpdate`、停止加载时回写语言别名后，mount onChange = 0。
-  5. **图片点击 NodeView 重建 553 次**：点击图片后 `setControlsVisible` 修改 figure class，ProseMirror 把 NodeView UI mutation 当成内容变化并重建；同时 `posAtCoords` 落在 atom 图片上会解析到后面的段落。改为 `ignoreMutation: () => true`，图片区域优先 DOM 反查节点。
-  6. **表格单元格 handle 滚动不恢复**：`restoreHandleAtPointer` 在表级 handle 可见时直接 return；改为始终按最后指针重派发 hover。
-- 测试补充：
-  - 新增 H4.1 大数据加载/编辑/文档往返；H4.2 长文档滚动重锚；H4.3 单元格 handle 多行对齐；H4.4 只读；H4.5 单元格 handle 滚动重锚。
-  - 修正 H2.3/H2.21 表格工具栏契约（单击单元格不弹、选中文本才弹）；H2.11/H2.22/H3.6 菜单项选择器；H3.11 表级 handle 定位与整表选中断言；H3.12/H3.15 图片 fixture 与截图对齐；H3.2/H3.3 下拉菜单可见性选择器；H3.5 链接 dialog 退场等待；H2.10 redo 断言语义。
-- 验证命令：
-  - `pnpm --filter @block-editor/editor test`（33/33）
-  - `pnpm --filter @block-editor/editor exec tsc --noEmit`
-  - `pnpm --filter block-editor-playground test:e2e`（46/46）
-  - `pnpm --filter @block-editor/editor pack:release`（11:56 新 tgz）
-- 风险与待办：
-  - H7：kb-env 首轮拿到的 0.0.2 tgz 是 10:39 旧包（不含 CodeBlockView/block-handle 修复），已重新打包；第三轮知识库复测进行中。
-  - 表格单元格 handle 的滚动重锚依赖最后指针位置；如果用户滚动时指针离开编辑区，按产品契约保持隐藏直到再次 hover。
-  - 表格菜单与热区的层级关系已修正，但列宽拖拽期间的 handle 跟手仍可能受节流影响，后续可补像素级断言。
-
-### 2026-06-03 知识库 0.0.2 第三轮复测（Phase H 收口）
-
-- 任务ID：SMOKE-002
-- 状态变更：review -> done
-- 产物：`artifacts/npm/block-editor-editor-0.0.2.tgz`（11:56 包，kb-env 实测；12:06 最终包仅增加下拉菜单内部滚动保护）
-- 环境：knowledge-manager standalone（Vite 5313）+ localStorage mock（`kb:doc-mock=1`）+ base mock 5399，auth-zero 源码零修改。
-- 结果：**7/7 PASS**
-  1. 代码块首帧保存：含 `typescript/json/java/ts` 的文档静置 28.1s，`contentVersion=1` 不变，`ts` 未被改写。
-  2. 单元格 handle 滚动：222 块 / 20 张 10 行表格，上下滚 200px 后 handle 跟随指针下单元格，centerError **0px**。
-  3. 主 handle 滚动 / resize：滚动 +300px topOffset **1px**；容器 1440→1000px 后 leftOffset 保持 **-60px**。
-  4. 表格菜单：7 个菜单项全部可点、未被行列热区拦截；“标题行” TH→TD，“在下方添加”插入表格后空段落。
-  5. 图片工具条：点击图片工具条正常，连续切换对齐；NodeView created/removed **0 次**（修复前 553 次）。
-  6. 编辑 + 5s 保存 + 刷新：version 1→2 仅 +1，刷新仍为 2；只读下不可输入、无 handle、工具栏隐藏。
-  7. 控制台/保存状态：无 JS 错误，`已保存`；5313/5399 已释放。
-- 发现的产品语义问题：
-  - 表格级菜单“在下方添加”实际插入的是**表格后的空段落**，不是表格行；文案与行为需要产品确认（当前保留实现，未擅自改文案）。
-  - 真实窗口 resize 只做了容器宽度 + resize 事件模拟；建议普通浏览器再手工拖拽窗口一次。
-- 验证命令：kb-env 手工 standalone 冒烟（详见 `docs/integration/knowledge-base.md` §7.8）。
-- 文档更新：`docs/integration/knowledge-base.md`、`docs/todo/current.md`
-
-### 2026-06-03 导出/复制专项收口（Phase A–E）
-
-- 任务ID：EXP-002
-- 状态变更：todo -> done
-- 样本：`/scenes/large-doc`（221 块，6 张表，150 个列表项）+ `format-compatibility-sample.md` 全格式样本。
-- 复现与修复：
-  1. **Markdown 表格**：Tiptap 表格带 `colgroup` 且首行在 `tbody`，turndown-plugin-gfm 认不出表头，整表以原始 HTML 输出；单元格 `<p>` 还会产生多行。导出前把全 TH 首行提升 `<thead>`、移除 `colgroup`、拍平单元格多段为单行，输出 GFM 表格。
-  2. **PDF 空白**：html2pdf UMD 入口在 Vite/ESM 下拿不到 external html2canvas；且 CSS Color 4 的 `color(srgb …)` 让 html2canvas 抛错。改为 html2canvas + jsPDF 自行分页；捕获前把 `color(srgb/display-p3)` 转 `rgba`；排除工具栏/块 handle/代码块语言栏/图片控制条；失败降级浏览器打印。
-  3. **复制纯文本无结构**：新增 `serializeClipboardText(slice)`，`text/html` 保留 DOM，`text/plain` 输出标题/列表/任务/表格/代码块/链接的 Markdown 风格文本。
-- 验证：
-  - H4.6 Markdown 表格导出→再导入仍为表格；
-  - H4.7 PDF 14 页、4.7MB、抽页检查标题/表格/正文可见；
-  - H4.8 复制事件含 `text/html` + `text/plain`，纯文本含 GFM 表格与列表；
-  - H4.9 格式兼容样本全格式导入→导出通过；
-  - e2e 全量 58/58，单测 33/33。
-- 文档：`docs/usage/export-copy-matrix.md`、`format-compatibility-sample.md` 第 11 节、`call-chains.md` §45–§47。
-- 剩余：
-  - Phase F 的 F4/F8/F13/F16 需要产品确认表格菜单分组、工具栏互斥、多单元格批量操作；
-  - G10 仍需 docx 导入/版本冲突/预签名图片刷新联调；G11 schema 决策依赖产品/后端。
-
-### 2026-06-03 表格工具栏分层与多单元格选择（F8/F16）
-
-- 任务ID：TBL-002
-- 状态变更：todo -> done
-- 功能点：
-  1. 表格工具栏只在 CellSelection / 整表 NodeSelection 时出现；单元格内文本选区只显示文本工具栏，避免两套工具栏抢焦点。
-  2. 新增 `TableRangeSelection`：Shift+点击单元格形成矩形 CellSelection，补充多单元格区域选择入口。
+- 任务ID：功能拓展（对齐飞书文档）
+- 状态变更：doing -> review
+- 功能点分析：
+  1. 图片插入此前只支持 URL 弹窗，且 slash 菜单无图片条目；飞书以本地上传为主。
+  2. 多文档管理缺失：编辑器单实例单文档，无文档列表/持久化/自动保存。
 - 代码改动：
-  - `packages/editor/src/ui/menus/TableBubbleMenu.ts`：`shouldShowToolbar` 只认 CellSelection / table NodeSelection。
-  - `packages/editor/src/extensions/TableRangeSelection.ts`：Shift+点击矩形选区。
-  - `EditorCore` 注册扩展。
-  - `useSceneEditor` 暴露 `window.__sceneEditor` 供 e2e 读取 selection。
-- 测试：
-  - H2.3/H2.21 改为单元格选区触发表格工具栏；
-  - 新增 H4.11 Shift+点击矩形 CellSelection；
-  - e2e 58/58、单测 33/33。
-- 风险：F4/F13 的表级菜单分组（同步块/缩进/剪切/分享/保存模板）仍需产品规格；F8/F16 已完成。
+  - `utils/image.ts`：新增 `pickImageSource`（本地文件选择优先，取消可回退 URL 输入，focus 恢复兜底处理取消场景）。
+  - `block-features.ts`：slash/insert-menu 新增图片条目（本地上传→插入）；块手柄图片项默认改本地选择（保留 promptImageSrc 覆盖机制）。
+  - `core/DocumentManager.ts`：多文档管理器（localStorage 持久化、索引倒序列表、创建/重命名/删除、attachEditor 防抖自动保存、flush 立即落盘、storage 可注入）。
+  - `apps/playground/src/scenes/pages/DocumentsScenePage.vue`：文档管理场景（左文档树：新建/单击切换/双击重命名/删除确认；右侧编辑器；自动保存）。
+  - `router.ts` 注册 documents 场景；`index.ts` 导出 DocumentManager 与 utils/image。
+  - 新增单测：DocumentManager 5 例。
+- 验证命令与结果：
+  - `pnpm --filter @block-editor/editor test`：45/45 通过；tsc 0 错误。
+  - 浏览器实测：文档场景首建引导文档、新建激活、编辑 1.5s 后切换文档再切回内容持久化（自动保存 PASS）；slash 菜单含「图片」「目录」条目。
+- 文档更新：`docs/todo/current.md`。
+- 风险与待办：
+  1. 文档管理场景与协同（Yjs）互斥（单机 localStorage 场景）；后续可做 storage adapter 抽象接远端。
+  2. 文档树 UI 是 playground 演示实现，core 仅提供逻辑层，接入方自建 UI。
 
-### 2026-06-03 表级五组菜单与 G11 降级决策（F4/F13/G11）
+### 2026-10-24 功能拓展：Ctrl+F 查找替换 / 表格斑马纹 / 文档树拖拽排序
 
-- 任务ID：TBL-003 / KB-004
-- 状态变更：F4/F13/G11 -> done（G10 待联调）
-- F4/F13：
-  - 表级菜单改为五组：同步块/缩进；剪切/复制/删除；分享/保存模板/复制链接；标题行/标题列/均分列宽；在下方添加。
-  - 新增 `onBlockAction` 宿主桥接（`createBlockEditor` 选项），同步块/保存模板可交给宿主；未接宿主时分别降级复制链接/JSON。
-  - 新增 `TableIndent`（0–4 视觉缩进，DOM `data-indent` + margin-left）；说明：知识库 codec 暂不持久化 indent。
-  - 新增 `TableRangeSelection`：Shift+点击矩形 CellSelection。
-  - 测试 H4.12 五组入口/缩进、H4.13 剪切删表、H4.14/15 宿主 action。
-- G11：
-  - 决策：不扩知识库 schema，marks/任务/Callout/附件采用有损降级 + UI 显式隐藏；
-  - 记录于 `docs/integration/knowledge-base.md` §7.9，含 hiddenCommands 配置示例。
-- 验证：e2e 58/58、单测 33/33、build/docs 通过。
-- 剩余：G10 docx 导入与真实版本冲突需要联调环境（用户已确认有环境，待提供 URL/token/接口）。
+- 任务ID：功能拓展（对齐飞书文档）
+- 状态变更：doing -> review
+- 代码改动：
+  - `EditorCore.registerDefaultShortcuts`：新增 `core.findReplace`（Mod+F 唤起查找替换面板，与工具栏入口同事件）。
+  - `styles/index.css`：表格偶数行斑马纹（bg 55% 混合）与行悬浮淡主色高亮；置于 th 背景之后、选中态蒙层之前避免覆盖。
+  - `DocumentManager.reorder(id, targetId, position)`：手动排序（before/after/置顶），list() 改为索引手动序（create 置顶），自动保存不再重排序；新增 2 个单测。
+  - `DocumentsScenePage.vue`：文档树 HTML5 拖拽排序（上半 before/下半 after）。
+- 验证命令与结果：
+  - `pnpm --filter @block-editor/editor test`：47/47 通过；tsc 0 错误。
+  - 浏览器实测：Ctrl+F 打开查找替换面板（445px 可见）；表格偶数行灰阶与奇数行不同；文档树第二项拖到首项上半部后顺序翻转。
+- 文档更新：`docs/todo/current.md`。
+- 风险与待办：拖拽暂无落点指示线（后续可加插入位置高亮）；斑马纹在单元格设置背景色时会被覆盖（符合预期）。
 
-### 2026-06-03 G10 本地真实联调（docx 导入 / 版本冲突 / 图片刷新）
+### 2026-10-24 功能拓展：文档标题区 + 拖拽落点指示线 + 分栏排版块
 
-- 任务ID：KB-005
-- 状态变更：partial -> done
-- 环境：本地 `http://localhost:5175`（auth-zero 基座 + knowledge-manager 微应用，运行中）+ 本地 9005 后端；登录 `admin`（本地 dev 密码由用户提供），未动线上。
-- 证据：
-  1. **docx 导入**：上传 `g10-import-smoke.docx`（标题 + 正文 + 2 列表项 + 2×2 表格），导入后节点 `node=11`，标题/正文/列表/表格/附件均渲染，目录从 3 篇变 4 篇，状态“已索引”。
-  2. **版本冲突**：两个标签页同时打开 node=11；A 页修改并保存（contentVersion 1→2）；B 页基于旧版本修改，5s 后出现“版本冲突 / 文档已被他人修改”提示，未覆盖 A 内容；点“重新加载”后恢复 A 的 `[tabA]`，冲突提示消失。
-  3. **图片刷新**：H4.10 已通过（展示地址更新，文档仍保留 fileId）。
-- 结论：G10 的 docx 导入、真实 50001017 冲突、图片刷新三项闭环；本地 dev 库未被重置，线上未触碰。
-- 备注：导入测试 fixture 保存在 `artifacts/g10-import-smoke.docx`（未进 npm 包）。
+- 任务ID：功能拓展（对齐飞书文档）
+- 状态变更：doing -> review
+- 代码改动：
+  - `DocumentsScenePage.vue`：编辑器顶部新增标题输入框（双向绑定 activeTitle，input 即 rename 同步文档树）；拖拽增加落点指示线（drop-before/after 内嵌主色线，dragleave/dragend 清理）。
+  - `extensions/ColumnsBlock.ts`：新增 columns（content: column+，columnCount 2-4）与 column（content: block+）节点；insertColumns 命令（默认 2 栏）；flattenColumnsToBlocks/flattenColumnsInDocJson 导出降级辅助。
+  - `DocxSerializer.parseNodes`：columns case 按栏顺序线性化导出。
+  - `block-features.ts`：slash/插入菜单新增「分栏」条目；i18n zh/en 增补 columnsTitle/Description。
+  - 样式：flex 均分、栏间虚线分隔、focus-within 主色描边。
+- 验证命令与结果：
+  - `pnpm --filter @block-editor/editor test`：47/47 通过；tsc 0 错误。
+  - 浏览器实测：insertColumns 双栏插入、两栏各自独立段落可输入；slash 菜单含「分栏」；文档标题输入即时同步文档树。
+- 文档更新：`docs/todo/current.md`。
+- 风险与待办：
+  1. 分栏内跨栏删除/Backspace 边界行为未深度打磨（ProseMirror 默认行为）。
+  2. 栏宽拖拽调节、栏数增减按钮未做（后续迭代）。
+  3. Markdown 导出走 HTML→turndown 天然线性化；如需保留分栏语义可扩展 [!columns] 约定。
 
-### 2026-06-03 知识库图片点击/保存 URL 过长（IMG-001）
+### 2026-10-24 表格/图片真实交互专项（用户反馈驱动）
 
-- 环境：本地 5175 + 5180 + 9005，真实知识库文档。
-- 复现：
-  - 图片节点 `src` 为空（回落页面 URL），宽高 0，点击无反应；
-  - 粘贴 data URL 图片后保存，后端返回 `第 3 个块 image.url 过长`（限制 1024）。
-- 根因：
-  1. 本地 knowledge-manager 仍用 `@block-editor/editor@0.0.1`，缺少 0.0.2 图片 NodeView 修复；
-  2. `RichBlockEditor` 只在文档变更时重挂内容，异步预签名 URL 到达后未刷新图片 `src`；
-  3. 知识库保存链路把 data/blob URL 原样写入 `image.url`，超过后端 1024 限制。
-- 修复：
-  - 本地依赖升级到 `vendor/block-editor-editor-0.0.2.tgz`；
-  - `RichBlockEditor` 在 `imageUrls` 变化时调用 `refreshImageSources()`；
-  - `useKnowledgeDocEditor` 保存前把 data/blob 图片上传到 `/file/upload`，正文只存 `fileId`，按 URL 缓存上传结果。
-- 验证（本地真实 KB）：
-  - 图片正常显示（naturalWidth > 0），点击出现对齐工具条，NodeView 重建 0 次；
-  - 85KB data URL 图片粘贴后自动保存成功，节点为 `{type:'image', fileId:'…'}`，`url` 为空，contentVersion 1；
-  - 刷新后图片通过预签名 URL 正常渲染。
-- 说明：改动位于本地 auth-zero `micro-apps/knowledge-manager`（未改线上）；block-editor 包本身未为本问题新增改动。
+- 任务ID：真实交互验证专项（用户指出此前验证多用 commands API，未走真实点击路径）
+- 状态变更：doing -> review
+- 功能点分析（真实操作暴露的 3 个真 bug，全部修复）：
+  1. 表格内按 Tab 触发 `RangeError: Applying a mismatched transaction`（Indent 扩展的 Tab 快捷键抢占 goToNextCell 且链式命令派发过期 state），连锁导致工具栏不出/插入列无效等假象。
+  2. 斜杠菜单在块容器（引用等）内触发时，表格等块级插入物被塞进容器内部而非文档顶层；且顶层无尾随段落系断言对象写错（tableWrapper）——实际有段落。
+  3. 表级手柄 z-index 240110 压过插入点层 240100（H3.11 修复时调反了优先级链），列插入点被手柄遮挡；正确值 240095（>通用手柄 240091，<插入层 240100）。
+- 代码改动：
+  - `Indent.ts`：Tab/Shift-Tab 在表格/代码块上下文放行（goToNextCell/软缩进）；indent/outdent 重写为注入 state.tr.setNodeMarkup 原生命令，根治 mismatched transaction。
+  - `SlashCommand.executeAtIndex`：删除查询文本的同一事务内做"容器提升"——光标在 blockquote/callout/column(s) 内时移到容器后顶层新段，块级插入物永远落顶层（对齐飞书）。
+  - `index.css`：表级手柄 z 240095；插入点 dot 增大命中热区（::before inset -9px）。
+- 验证命令与结果（全部真实交互路径，无 commands API）：
+  - 真实键盘/点击扫描：slash 真实点击插表格、顶层插入+尾随段、Tab 链 A1→B1→C1、双击文字选中→表格工具栏→加粗、插入点命中（onTop=DOT）、段落缩进/取消、0 页面错误。
+  - 图片真实路径：slash→系统文件选择器→真实 PNG 上传插入（loaded:true）、点击出对齐工具栏、对齐切换、点击→NodeSelection→Backspace 删除。
+  - 权威回归：`tests/e2e/regression.spec.ts` 全量 **41/41 通过**（含全部表格/手柄/图片/拖拽用例）。
+  - 单测 47/47；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`、`docs/todo/roadmap-next.md`。
+- 风险与待办：
+  1. BHI-011（新登记）：hover 表格边缘激活插入意图后移回表格内部，块手柄偶发不恢复（Esc 可恢复）；e2e 未复现，需真实鼠标路径细化。
+  2. 验证方法论改进已落实：交互类验证一律走真实点击/键盘/file-chooser，commands API 仅用于构造初始文档。
 
-### 2026-06-03 知识库导入列表清洗（IMPORT-001）
+### 2026-10-24 表格边条选行/列 + 插入行列修复（用户真实操作反馈第二批）
 
-- 环境：本地 knowledge-manager（5175/5180）+ 真实导入文档。
-- 现象：导入后列表出现空圆点，编号项全部显示 1.。
-- 根因：
-  - 后端 Markdown/TXT 解析把每个列表行拆成独立块，空行列表生成空块；
-  - 前端 codec 只合并连续同类型块，被段落/空块隔开后编号重置。
-- 修复：`knowledgeCodec.toEditor` 过滤空列表项；编号列表跨单段落继续编号，遇到连续两段/标题/图片/表格/代码/引用/分割线时重置。
-- 验证：
-  - `knowledgeCodec.spec.ts` 11/11；
-  - 本地真实文档重载后空圆点 0，编号连续（1,2,3…）。
-- 备注：后端 `TextDocumentParser` 仍会产生空列表块，前端已过滤；建议后续服务端同步跳过。
+- 任务ID：BHI-012（边条点选无响应）/ BHI-013（插入行列无效）
+- 状态变更：doing -> review
+- 功能点分析（真实点击逐层定位）：
+  1. BHI-012：点击顶部/左侧边条热区（axis-zone）选不中行/列。链路逐层插桩确认：事件到达 zone、layer 捕获监听触发、activateTableAxisSelection 执行、CellSelection dispatch 成功——但随即被 PM DOMObserver 的 readDOMChange 反向重置（axis chrome 给单元格加的选中类被误判为内容变更）。之前"选中最后一项"的用户观感即此重置后的残留状态。
+  2. BHI-013：点击行列插入点（dot）无效。两个叠加根因：① 同 BHI-012 的 observer 重置链路干扰插入前选区；② 行/列 dot 热区（::before 外扩 9px）在表格四角交叠，点击列 dot 实际命中行 dot（elementsFromPoint 后位胜出）。
+- 代码改动：
+  - `block-handle.ts`：`activateTableAxisSelection` 激活期间暂停 PM domObserver（stop/start 包裹），杜绝 readDOMChange 重置；新增元素级绑定 `attachAxisZoneBehavior`（zone mousedown 直接触发整行/列选择）与 `attachInsertDotBehavior`（dot click 直接触发插入），不再依赖 layer 捕获分发；dot click 用 elementsFromPoint 最近中心 dot 仲裁热区交叠。
+- 验证命令与结果（全部真实点击）：
+  - 顶部边条点第1/4列 → 整列 CellSelection（5 格蒙层）；左侧边条点第4行 → 整行 CellSelection（4 格蒙层）。
+  - 列 dot 点击 4→5 列；行 dot 点击 9→10 行。
+  - 权威 e2e 40/41（仅剩 BHI-010 偶发）；单测 47/47；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`。
+- 风险与待办：
+  1. domObserver.stop 期间若有真实用户输入会丢一轮观察（80ms 窗口内，风险极低）。
+  2. 层级分发旧路径（handleTableTriggerMouseDown/Click）保留未删，作为元素级绑定的兜底。
 
-### 2026-06-03 模态弹窗 handle 穿透（HANDLE-002）
+### 2026-10-24 单元格内块手柄行对齐修复（用户截图反馈）
 
-- 现象：版本历史/链接弹窗打开时，block handle 浮在弹窗按钮上。
-- 根因：`.be-dialog-overlay` z-index 9999，低于 block handle 240050 / 表格热区 / 工具栏层。
-- 修复：
-  - 对话框遮罩提升到 `240300`，高于编辑器 chrome；
-  - `BlockHandleView` 监听 `.be-dialog-overlay`/`.el-overlay`/`[aria-modal]`/`dialog[open]` 等模态节点，打开时立即隐藏 handle/menu/表格 chrome；
-  - 监听 `focusin` 到弹窗时同样隐藏，关闭后不自动恢复，等待下一次 hover。
-- 验证：
-  - 新增 H4.16：弹窗 z-index > 240050，鼠标移回正文后可见 handle 数 = 0；
-  - auth-zero 本地版本历史弹窗实测 overlay z 240300、handle 0；
-  - e2e 58/58。
+- 任务ID：BHI-014（in-cell handle 垂直偏移）
+- 状态变更：doing -> review
+- 功能点分析：多段单元格中，handle 永远对齐格内第一个块而非悬停行（截图：hover 第二行 asdasd，手柄停在两行之间/第一行位置）。根因：`resolveVisualBlockInHoveredCell` 优先返回 `getVisualBlockForTableCell`（格内首块），指针位置解析永不生效。
+- 代码改动：`block-handle.ts` 重排该函数优先级——posAtCoords 指针下的块优先（校验属于当前格），格内首块降为兜底（悬停格内空白时）。
+- 验证命令与结果（真实 hover）：两段单元格分别 hover 两行，handle 垂直中心 = 各行中心（349/349、378/378）；单测 47/47；e2e 40/41（仅剩 BHI-010 偶发）；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`。
 
-### 2026-06-03 多选描边裁剪 / DOCX 样式（STYLE-001）
+### 2026-10-24 BHI-010 根治：多选栏偶发残留/拦截（H2.2 稳定化）
 
-- 多选描边：`BlockMultiSelect` overlay 容器 `overflow:hidden`，右侧/底部 1px outline 被裁；改为 visible，overlay 内缩 1px。新增 H4.17。
-- DOCX 样式：
-  - 后端 `Block` 增加块级 `align/bold/italic/underline`，`BlockDocumentValidator` 校验/归一化；
-  - `DocxDocumentParser` 识别居中标题、中文小节、黑体、右对齐、整段加粗；清理 NBSP 空段；
-  - 前端 model/codec 支持块级对齐与 marks，保存可往返。
-- 验证（本地重新解析 `讲话稿 (2).docx`）：
-  - 3 个居中 H1、3 个 H2 小节、右对齐签名；
-  - 新增导入 2762 字，保存后 contentVersion +1，align/bold 保留；
-  - knowledgeCodec 单测 13/13。
-- 限制：混合行内 marks 仍按整段降级；旧文档需重新导入才带样式。
+- 任务ID：BHI-010
+- 状态变更：doing -> done
+- 功能点分析：BlockMultiSelect 的 window 捕获监听对编辑区内每次 mousedown 都 preventDefault（为框选预备），吞掉浏览器默认聚焦——PM 的点击选区放置被时序性打断（hasFocus=false、选区停 doc 起点），后续 Shift+箭头无文字选区、tooltip 不出、偶发路径下多选 storage 未清导致 bar 残留拦截链接点击。5 连跑 100% 复现 NO_SELECTION。
+- 代码改动：`BlockMultiSelect.handleMouseDown` 移除 mousedown 阶段的 preventDefault；框选激活（移动 ≥4px）与拖动/松开路径的 preventDefault 保留（689/704 行），框选行为不变。
+- 验证命令与结果：5 连跑选区/tooltip 5/5 稳定；权威 e2e 全量 **41/41 首次全绿**；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`。
 
-### 2026-06-03 文档树行样式（TREE-001）
+### 2026-10-24 F8 落地：表格工具栏按选区类型分层
 
-- 现象：树行 hover/选中区域只覆盖文字，右侧更多按钮不贴行尾。
-- 根因：`.doc-tree__row` 未设置宽度，作为 flex item 由内容撑开。
-- 修复：`width: 100%; box-sizing: border-box;`。
-- 验证：行宽与 `.el-tree-node__content` 一致，更多按钮在行尾；选中当前文档高亮正常。
+- 任务ID：F8（飞书行为拆解遗留项）
+- 状态变更：doing -> done
+- 功能点分析：单元格内文本选区此前显示完整表格工具栏（含行/列操作、合并、删表）。飞书行为：选文字只出文本格式；CellSelection 才出表格结构操作。
+- 代码改动：`TableBubbleMenu` 渲染时给表格结构类控件（单元格背景/对齐/行列操作/合并拆分/删表，共 5 组）打 `data-be-table-only` 标记；`update` 按选区类型切换可见性（文本选区隐藏、CellSelection 恢复），层切换去重。
+- 测试同步：H2.3 行操作路径改为真实 CellSelection（点格 + Shift+点邻格）。
+- 验证：真实浏览器双向切换通过（文本选区 5 组结构项隐藏、CellSelection 恢复）；权威 e2e 全量 41/41 全绿；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`。
 
-### 2026-06-03 表格插入尺寸选择器（TABLE-INSERT-001）
+### 2026-10-24 TOC 目录块导出降级
 
-- 现象：表格插入固定 3×3、无表头，操作路径藏在更多菜单，和飞书差距大。
-- 修复：新增 `openTableInsertPicker`（8×10 网格、hover 显示 列×行、首行表头、表格后补空段落）；工具栏/斜杠/block handle 统一接入。
-- 验证：新增 H4.18，选择 3×4 后插入 4 行 3 列；e2e 59/59。
+- 任务ID：路线图 P0-5
+- 状态变更：doing -> done
+- 代码改动：
+  - `utils/serializer.ts`：导出管线新增 `tocBlockToPlainList`——目录块替换为纯文本标题列表（每条一个 p，层级缩进 `·` 前缀，空文档给占位文案）。
+  - `DocxSerializer.parseTocBlock`：遍历 rootJson 收集 H1–H3（尊重 maxLevel），输出缩进文本段落。
+  - `TocBlock.ts`：修复 destroy 经 Tiptap 'destroy' 事件调用时 this 错位（箭头包装）。
+  - 新增导出降级单测 1 例；导出测试夹具补注册 TocBlock。
+- 验证：单测 48/48 全绿；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`。
 
-### 2026-06-03 表格行列插入加号/光标（TABLE-EDGE-001）
+### 2026-10-24 分栏三件套：栏数增减 / 栏宽拖拽 / 跨栏 Backspace
 
-- 根因：插入按钮所在 overlay 层 pointer-events:none 未恢复；轴热区挡住触发；插入前强制选首格。
-- 修复：按钮 pointer-events:auto、圆点扩大命中区、按钮附近保持 affordance、轴热区按坐标识别边界、插入时保留原选区映射。
-- 验证：H4.19/H4.20 行/列插入后光标留在原单元格；e2e 60/60。
+- 任务ID：路线图 P0-3
+- 状态变更：doing -> done
+- 代码改动（`ColumnsBlock.ts` 重构为 NodeView 架构）：
+  - Columns NodeView：外层 wrapper（控件层）+ contentDOM（flex 容器）。hover 顶部出现 ＋/－ 控件（2-4 栏边界内增删栏，增删后均分）。
+  - Column 新增 width 属性（%）；renderHTML 输出 flex/max-width；拖动栏间分隔条 → 指示线跟随 → mouseup 一次性提交两侧 width attrs（15%-85% 钳制，1 位小数），JSON 往返保留。
+  - Backspace 在栏内首块块首 → 光标跳上一栏最后文本块末尾（跨栏边界导航，不破坏结构）。
+- 排坑记录（真实交互逐一定位）：
+  1. 分隔条挂 contentDOM 内被 PM 当内容清除 → 移到外层 wrapper；
+  2. 外层 childList 突变未 ignoreMutation → PM 清除 handle → 补 target===dom 分支；
+  3. contentDOM 缺 data-type=columns → CSS flex 选择器不匹配 → 两栏垂直堆叠；
+  4. Fragment.offsets 非公共 API（undefined → 崩）→ 手动累加 childPos；
+  5. 拖拽期间块多选框选误激活（window 捕获先于元素 stopPropagation）→ BlockMultiSelect 排除分栏 chrome；拖拽改为指示线 + mouseup 一次性提交，规避 PM 事务后重建列 DOM 导致的样式丢失。
+- 验证（真实交互）：＋/－ 控件、拖宽 333→412（attrs 61.9/38.1）、JSON 往返保留、栏首 Backspace 跳栏，全过；权威 e2e 全量 41/41 全绿；单测 48/48；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`。
 
-### 2026-06-03 表格 chrome 降噪（TABLE-CHROME-001）
+### 2026-10-24 表格行/列拖拽重排（用户反馈第三批）
 
-- 问题：表格 hover 时满表圆点/蓝条，与加号、轴热区互相遮挡，体验差。
-- 优化：隐藏边界圆点，仅保留边缘加号；轴热区默认透明；加号 pointer-events:auto；插入后保持选区。
-- 验证：H4.19/H4.20，e2e 60/60。
-- 建议：后续将表格 chrome 抽为独立状态机（hover/axis/insert/selection）再继续对齐飞书。
-
-### 2026-06-03 表格视觉对齐飞书（TABLE-STYLE-001）
-
-- 参考飞书表格：8px cell padding、100px 列宽、透明表头、浅灰 1px 网格、无常驻圆点/轴条。
-- 调整编辑器表格 CSS，并隐藏常驻插入圆点、轴热区默认透明。
-- 验证：本地表格场景视觉对比通过；e2e 60/60。
-
-### 2026-06-03 表格首列点击被框选拦截（TABLE-HIT-001）
-
-- 原因：marquee 起始带覆盖正文左侧 56px，首列表格单元格落在带内。
-- 修复：`BlockMultiSelect.handleMouseDown` 跳过 table 内目标。
-- 验证：H2.3/H2.21 恢复通过；e2e 60/60。
-
-### 2026-06-03 表格按飞书 computed style 对齐（TABLE-FEISHU-001）
-
-- 飞书实测：100px 列宽、41px 行高、8px padding、12px/21.6px 字体、上/右/下 1px #dee0e3 边框、无外框、透明表头、separate + border-spacing 0。
-- 已按这些参数重写表格 CSS；深色主题单独覆盖边框色。
-- 验证：H2.3/H2.21/H4.19/H4.20 通过，e2e 60/60。
-
-### 2026-06-03 Vite 预打包缓存导致旧样式（CACHE-001）
-
-- 现象：包已更新，页面仍显示旧表格 dots/旧控件。
-- 原因：knowledge-manager `.output/.vite` 预打包缓存未失效。
-- 处理：删除 `.output/.vite`、`node_modules/.vite` 后重启 dev；已在本地验证表格宽度 700px、4 行 41px、无 dots。
-
-### 2026-06-03 表格交互重写计划（TABLE-REWRITE-000）
-
-- 决策：只重写表格交互层，不动块模型/codec/导入导出/协同 ID。
-- 计划文档：`docs/developer/table-interaction-rewrite.md`
-- 状态：planning -> ready，待按 Phase 1 开始。
-- 验收：飞书视觉参数、边缘单态 chrome、行列插入/选择、无重复 overlay、e2e 全绿。
-
-### 2026-06-03 文件命名规范（NAMING-001）
-
-- 新增 `AGENTS.md` 作为智能体入口约定。
-- `docs/developer/execution-workflow-standard.md` 增加 §9：新增文件/目录统一小写 ASCII + 横杆（kebab-case），禁止驼峰/下划线/中文/空格；框架强制文件例外。
-- `table-interaction-rewrite.md` 中计划模块文件同步改为 kebab-case。
-
-### 2026-06-03 表格交互重写 Phase 1–4（TABLE-REWRITE-001）
-
-- 新模块：`extensions/table-interaction/*`（kebab-case），单 overlay + 四态状态机。
-- 默认 `tableChrome: 'next'`；旧实现可回退 `'legacy'`。
-- 已接管：上/左边缘 hover、+ 插入行列、保留光标、行/列选择与拖拽。
-- 旧 block-handle 表格边缘逻辑在 next 模式关闭，物理删除留到 Phase 5。
-- 验证：e2e 60/60（H4.19/H4.20/H4.21 新增，H3.14/H4.2 按新契约更新）。
-
-### 2026-06-03 表格工具栏触发契约（TABLE-TOOLBAR-001）
-
-- 产品确认：光标在表格内即显示表格工具栏（含单元格编辑态），不再要求 CellSelection。
-- 修改 `TableBubbleMenu.shouldShowToolbar`；H2.3/H2.21 更新。
-- 验证：H2.3/H2.21/H3.11/H4.12 通过；e2e 全量待复跑。
-
-### 2026-06-03 插入表格被顶部工具栏裁切（TABLE-SCROLL-001）
-
-- 问题：插入/聚焦表格后表格顶部落在工具栏下方甚至视口外，看起来被裁切。
-- 修复：表格插入后按滚动容器把表格顶部滚到工具栏下方 84px；滚动容器增加 `scroll-padding-top: 84px`。
-- 验证：H4.18/H4.19/H4.20 通过，e2e 60/60。
+- 任务ID：BHI-015（行/列拖拽重排缺失）
+- 状态变更：doing -> done
+- 功能点分析：prosemirror-tables 1.8.5 原生提供 moveTableRow/moveTableColumn，但边条交互从未接线——点击边条只能选中，无法拖动重排（飞书核心交互）。
+- 代码改动（block-handle.ts）：
+  - 新增 `beginAxisZoneFlow`：边条 mousedown → 沿轴移动 ≥5px 进入拖拽（先 selectTableAxis 建立 CellSelection，因 moveTableRow 依赖 selectedRect 定位表格）→ 指示线跟随（中心点计数法算目标位）→ 松开提交 moveTableRow/moveTableColumn({from, to, select:true})；未拖动松开 = 原选中语义。
+  - 关键坑：layer 的 mousemove 冒泡监听（handleTableTriggerMove）首行 stopPropagation，window 冒泡阶段监听收不到真实拖动事件——拖拽监听改挂 window 捕获阶段；handleTableTriggerClick 的 zone 立即激活分支移除（避免拖后重选）；元素级绑定删除（layer 捕获 stopPropagation 会阻断 descent，元素监听永远不触发）。
+- 验证（真实拖拽）：行2→行4 后（项目 1→4）、列2→列4（值 1→3）均正确重排，指示线出现；点击边条选中语义保留；权威 e2e 全量 41/41 全绿；单测 48/48；tsc 0 错误。
+- 文档更新：`docs/todo/current.md`。

@@ -5,14 +5,9 @@ import type { EditorI18n } from '../../i18n'
 import type { SlashCommandItem } from '../../extensions/SlashCommand'
 import type { ToolbarItemType } from '../toolbar/ToolbarRegistry'
 import { icons } from '../toolbar/icons'
-import { openTableInsertPicker } from '../menus/table-insert-picker'
+import { pickImageSource } from '../../utils/image'
 
-export type FeatureSurface =
-  | 'toolbar'
-  | 'selection-toolbar'
-  | 'slash'
-  | 'block-handle'
-  | 'insert-menu'
+export type FeatureSurface = 'toolbar' | 'selection-toolbar' | 'slash' | 'block-handle' | 'insert-menu'
 export type FeatureGroup = 'block-style' | 'list' | 'insert'
 
 export interface EditorFeature {
@@ -57,7 +52,6 @@ export interface BlockHandleFeatureContext {
   insertParagraphBelow?: () => void
   openCommentPanel?: () => void
   promptImageSrc?: () => string | null
-  onInsertTable?: () => void
 }
 
 function runFeatureCommand(feature: EditorFeature, ctx: FeatureRunContext) {
@@ -78,21 +72,21 @@ function runFeatureCommand(feature: EditorFeature, ctx: FeatureRunContext) {
   }
 }
 
-export function createTableJson(rows = 3, cols = 3, withHeaderRow = true) {
+function createTableJson(rows = 3, cols = 3) {
   return {
     type: 'table',
-    content: Array.from({ length: rows }, (_, rowIndex) => ({
+    content: Array.from({ length: rows }, () => ({
       type: 'tableRow',
       content: Array.from({ length: cols }, () => ({
-        type: rowIndex === 0 && withHeaderRow ? 'tableHeader' : 'tableCell',
+        type: 'tableCell',
         content: [{ type: 'paragraph' }],
       })),
     })),
   }
 }
 
-export function createTableWithTrailingParagraphJson(rows = 3, cols = 3, withHeaderRow = true) {
-  return [createTableJson(rows, cols, withHeaderRow), { type: 'paragraph' }]
+function createTableWithTrailingParagraphJson(rows = 3, cols = 3) {
+  return [createTableJson(rows, cols), { type: 'paragraph' }]
 }
 
 export function createBlockFeatures(
@@ -236,7 +230,11 @@ export function createBlockFeatures(
       args: { rows: 3, cols: 3, withHeaderRow: false },
       keywords: ['table', slash.tableTitle],
       run: ({ editor }) => {
-        openTableInsertPicker(editor, { title: toolbar.insertTable })
+        editor
+          .chain()
+          .focus()
+          .insertContent(createTableWithTrailingParagraphJson())
+          .run()
       },
     },
     {
@@ -250,6 +248,45 @@ export function createBlockFeatures(
       keywords: ['callout', 'info', slash.calloutTitle, 'alert'],
       run: ({ editor }) => {
         ;(editor.commands as any).insertCallout('info')
+      },
+    },
+    {
+      id: 'image',
+      group: 'insert',
+      surfaces: ['slash', 'insert-menu'],
+      label: i18n.blockHandle.insertImage,
+      description: '上传本地图片或粘贴图片 URL',
+      icon: icons.image,
+      keywords: ['image', '图片', '上传', '截图', 'photo', 'picture'],
+      run: ({ editor }) => {
+        void pickImageSource().then((src) => {
+          if (!src) return
+          editor.chain().focus().setImage({ src }).run()
+        })
+      },
+    },
+    {
+      id: 'tocBlock',
+      group: 'insert',
+      surfaces: ['slash', 'insert-menu'],
+      label: (i18n as any).blockHandle?.insertToc || slash.tocTitle,
+      description: slash.tocDescription,
+      icon: icons.list,
+      keywords: ['toc', '目录', 'table of contents', 'outline', slash.tocTitle],
+      run: ({ editor }) => {
+        editor.chain().focus().insertContent({ type: 'tocBlock' }).run()
+      },
+    },
+    {
+      id: 'columns',
+      group: 'insert',
+      surfaces: ['slash', 'insert-menu'],
+      label: slash.columnsTitle,
+      description: slash.columnsDescription,
+      icon: icons.table,
+      keywords: ['columns', '分栏', '多栏', 'layout', slash.columnsTitle],
+      run: ({ editor }) => {
+        ;(editor.commands as any).insertColumns({ columnCount: 2 })
       },
     },
   ]
@@ -354,10 +391,7 @@ export function createBlockHandleFeatureItems(
     if (feature.id === 'horizontalRule') {
       action = () => ctx.replaceCurrentBlockWith({ type: 'horizontalRule' })
     } else if (feature.id === 'table') {
-      action = () => {
-        if (ctx.onInsertTable) ctx.onInsertTable()
-        else ctx.replaceCurrentBlockWith(createTableWithTrailingParagraphJson())
-      }
+      action = () => ctx.replaceCurrentBlockWith(createTableWithTrailingParagraphJson())
     } else if (feature.id === 'callout') {
       action = () =>
         ctx.replaceCurrentBlockWith({
@@ -376,16 +410,21 @@ export function createBlockHandleFeatureItems(
   })
 }
 
-export function createImageInsertHandleItem(
-  ctx: BlockHandleFeatureContext,
-): BlockHandleFeatureItem {
+export function createImageInsertHandleItem(ctx: BlockHandleFeatureContext): BlockHandleFeatureItem {
   return {
     id: 'image',
     label: ctx.labelOverrides?.image || resolveEditorI18n(ctx.i18nInput).blockHandle.insertImage,
     icon: icons.image,
     action: () => {
-      const src = (ctx.promptImageSrc || (() => window.prompt('请输入图片 URL')))()
-      if (src) ctx.replaceCurrentBlockWith({ type: 'image', attrs: { src } })
+      // 未提供自定义取图器时默认本地文件优先（对齐飞书），取消后可回退 URL
+      if (ctx.promptImageSrc) {
+        const src = ctx.promptImageSrc()
+        if (src) ctx.replaceCurrentBlockWith({ type: 'image', attrs: { src } })
+        return
+      }
+      void pickImageSource().then((src) => {
+        if (src) ctx.replaceCurrentBlockWith({ type: 'image', attrs: { src } })
+      })
     },
   }
 }

@@ -36,6 +36,10 @@ import { Indent } from '../extensions/Indent'
 import { SlashCommand } from '../extensions/SlashCommand'
 import { Callout } from '../extensions/Callout'
 import { SmartPaste } from '../extensions/SmartPaste'
+import { ClipboardMarkdown } from '../extensions/ClipboardMarkdown'
+import { TocBlock } from '../extensions/TocBlock'
+import { Columns, Column } from '../extensions/ColumnsBlock'
+import { ImagePasteUpload } from '../extensions/ImagePasteUpload'
 import { BlockMultiSelect } from '../extensions/BlockMultiSelect'
 import { BlockAnchor, generateBlockId } from '../extensions/BlockAnchor'
 import { TableRangeSelection } from '../extensions/TableRangeSelection'
@@ -240,6 +244,11 @@ export class EditorCore {
         i18n: this.i18n.callout,
       }),
       SmartPaste,
+      ClipboardMarkdown,
+      TocBlock,
+      ImagePasteUpload,
+      Columns,
+      Column,
       BlockMultiSelect,
       BlockAnchor.configure({
         generateId:
@@ -396,6 +405,16 @@ export class EditorCore {
       combo: { mac: 'Mod+y', windows: 'Mod+y' },
       priority: 70,
       run: () => runCommand('redo'),
+    })
+
+    register({
+      id: 'core.findReplace',
+      source: 'EditorCore',
+      scope: 'editor',
+      command: 'openFindReplace',
+      combo: { mac: 'Mod+f', windows: 'Mod+f' },
+      priority: 60,
+      run: () => this.events.emit('openFindReplace', false),
     })
 
     register({

@@ -17,6 +17,7 @@ import CustomCommentPanelScenePage from './scenes/pages/CustomCommentPanelSceneP
 import CustomDrawerModulesScenePage from './scenes/pages/CustomDrawerModulesScenePage.vue'
 import ExternalDocumentScenePage from './scenes/pages/ExternalDocumentScenePage.vue'
 import LargeDocScenePage from './scenes/pages/LargeDocScenePage.vue'
+import DocumentsScenePage from './scenes/pages/DocumentsScenePage.vue'
 
 export const SCENE_KEYS = [
   'default',
@@ -161,6 +162,13 @@ const sceneRoutes: SceneRouteRecord[] = [
     title: '大数据可用性冒烟',
     path: '/scenes/large-doc',
     component: LargeDocScenePage,
+    group: 'feature',
+  },
+  {
+    key: 'documents',
+    title: '多文档管理（本地持久化）',
+    path: '/scenes/documents',
+    component: DocumentsScenePage,
     group: 'feature',
   },
   {
