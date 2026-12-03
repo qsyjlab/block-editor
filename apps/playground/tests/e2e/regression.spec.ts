@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { readFileSync, statSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import process from 'node:process'
@@ -15,6 +16,7 @@ const REGRESSION_ROUTE = '/scenes/regression?lang=zh-CN&theme=dark&collab=0'
 const DRAG_SHOWCASE_ROUTE = '/scenes/drag-showcase?lang=zh-CN&theme=dark&collab=0'
 const TABLE_SHOWCASE_ROUTE = '/scenes/table-showcase?lang=zh-CN&theme=dark&collab=0'
 const SHORTCUT_ROUTE = '/scenes/shortcuts?lang=zh-CN&theme=dark&collab=0'
+const LARGE_DOC_ROUTE = '/scenes/large-doc?lang=zh-CN&theme=light&collab=0'
 
 let devServer: ChildProcessWithoutNullStreams | null = null
 let browser: Browser | null = null
@@ -84,6 +86,10 @@ async function openDragShowcasePage(page: Page, roomPrefix: string) {
 
 async function openTableShowcasePage(page: Page, roomPrefix: string) {
   await openScenePage(page, roomPrefix, TABLE_SHOWCASE_ROUTE, '表格专项场景', '表格 handle')
+}
+
+async function openLargeDocPage(page: Page, roomPrefix: string) {
+  await openScenePage(page, roomPrefix, LARGE_DOC_ROUTE, '大数据可用性冒烟', '大数据可用性冒烟文档')
 }
 
 async function openShortcutScenePage(page: Page, roomPrefix: string) {
@@ -189,7 +195,17 @@ async function isBlockHandleVisible(page: Page) {
   })
 }
 
-async function revealBlockHandleForSelector(page: Page, selector: string, timeoutMs = 5000) {
+async function revealBlockHandleForSelector(
+  page: Page,
+  selector: string,
+  timeoutMs = 5000,
+  alignToBlockTop = false,
+) {
+  // 先移出编辑区，清掉上一次 hover 留下的旧 handle，避免把旧 handle 当目标
+  await page.mouse.move(2, 2)
+  await page.waitForTimeout(220)
+  const target = page.locator(selector).first()
+  await target.scrollIntoViewIfNeeded()
   const handle = page.locator('.be-block-handle').first()
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -222,8 +238,11 @@ async function revealBlockHandleForSelector(page: Page, selector: string, timeou
       ]
       for (const [x, y] of candidatePoints) {
         await page.mouse.move(x, y)
-        await sleep(90)
-        if (await handle.isVisible()) return handle
+        await sleep(120)
+        if (!(await handle.isVisible())) continue
+        if (!alignToBlockTop) return handle
+        const handleBox = await handle.boundingBox()
+        if (handleBox && Math.abs(handleBox.y - rect.top) <= 8) return handle
       }
     }
 
@@ -314,7 +333,11 @@ async function clickBlockHandleMenuItem(menu: ReturnType<Page['locator']>, label
   const clicked = await menu.evaluate(
     (root, matcher) => {
       const re = new RegExp(matcher.source, matcher.flags)
-      const items = Array.from(root.querySelectorAll<HTMLElement>('.menu-item, .dropdown-item'))
+      const items = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          '.menu-item, .dropdown-item, .be-block-handle-insert-grid-btn, .be-block-handle-insert-list-btn, .be-block-handle-menu-item',
+        ),
+      )
       const target = items.find((item) => re.test(item.textContent || ''))
       if (!target) return false
       target.click()
@@ -323,6 +346,8 @@ async function clickBlockHandleMenuItem(menu: ReturnType<Page['locator']>, label
     { source: label.source, flags: label.flags },
   )
   expect(clicked).toBe(true)
+  // 等菜单退场动画结束，避免下一次 open 遇到“正在关闭”的旧菜单
+  await menu.evaluate(() => new Promise((resolve) => setTimeout(resolve, 220)))
 }
 
 async function dragCurrentBlockHandleToTargetParagraph(
@@ -332,7 +357,9 @@ async function dragCurrentBlockHandleToTargetParagraph(
 ) {
   return await page.evaluate(
     ({ id, targetPlacement }) => {
-      const handleEl = document.querySelector('.be-block-handle') as HTMLElement | null
+      const handleEl = document.querySelector(
+        '.be-block-handle:not(.be-block-handle--table-block)',
+      ) as HTMLElement | null
       const target = document.getElementById(id) as HTMLElement | null
       if (!handleEl || !target) return { feedback: false, dropped: false }
 
@@ -710,6 +737,40 @@ async function insertTextAtCurrentSelection(page: Page, text: string) {
   expect(inserted).toBe(true)
 }
 
+async function selectTableCellRange(
+  page: Page,
+  tableIndex: number,
+  startRow: number,
+  startCol: number,
+  endRow = startRow,
+  endCol = startCol,
+) {
+  const table = page.locator('.ProseMirror table').nth(tableIndex)
+  const start = table.locator('tr').nth(startRow).locator('td,th').nth(startCol)
+  const end = table.locator('tr').nth(endRow).locator('td,th').nth(endCol)
+  const startBox = await start.boundingBox()
+  const endBox = await end.boundingBox()
+  if (!startBox || !endBox) throw new Error('table cell boxes missing')
+  await page.mouse.click(startBox.x + startBox.width / 2, startBox.y + startBox.height / 2)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(endBox.x + endBox.width / 2, endBox.y + endBox.height / 2)
+  await page.keyboard.up('Shift')
+  await page.waitForTimeout(160)
+}
+
+async function openTableBlockMenu(page: Page, tableIndex = 0) {
+  const table = page.locator('.ProseMirror table').nth(tableIndex)
+  const box = await table.boundingBox()
+  if (!box) throw new Error('table box missing')
+  await page.mouse.move(box.x + 8, box.y + 24)
+  const handle = page.locator('.be-block-handle--table-block')
+  await waitForVisible(handle)
+  await handle.click()
+  const menu = page.locator('.be-block-handle-menu')
+  await waitForVisible(menu)
+  return { table, menu }
+}
+
 async function selectLinkByHref(page: Page, href: string) {
   const selected = await page.evaluate((targetHref) => {
     const link = document.querySelector(
@@ -726,6 +787,7 @@ async function selectLinkByHref(page: Page, href: string) {
     return true
   }, href)
   expect(selected).toBe(true)
+  await page.waitForTimeout(180)
 }
 
 describe('regression e2e (H2)', () => {
@@ -845,8 +907,10 @@ describe('regression e2e (H2)', () => {
     await waitForVisible(table)
     const rowCountBefore = await page.locator('.ProseMirror table tr').count()
 
-    await page.locator('.ProseMirror table td', { hasText: '张三' }).first().click()
+    const cell = page.locator('.ProseMirror table td', { hasText: '张三' }).first()
+    await cell.click()
     const tableMenu = page.locator('.table-bubble-menu')
+    // 飞书契约：光标在表格内就显示表格工具栏
     await waitForVisible(tableMenu)
     await expect((await tableMenu.getAttribute('aria-label')) || '').toMatch(
       /表格工具栏|table toolbar/i,
@@ -1082,11 +1146,16 @@ describe('regression e2e (H2)', () => {
       .not.toMatch(/\bactive\b/)
 
     await pressRedoShortcut(page)
+    // redo 后选区可能折叠，工具栏 active 依赖选区；这里断言文档内容真正恢复了斜体 mark
     await expect
-      .poll(async () => (await italicBtn.getAttribute('class')) || '', {
-        timeout: 3000,
-      })
-      .toMatch(/\bactive\b/)
+      .poll(
+        async () => {
+          const html = (await page.locator('.ProseMirror').innerHTML()) || ''
+          return /<em>|<i[\s>]/.test(html)
+        },
+        { timeout: 3000 },
+      )
+      .toBe(true)
 
     await page.close()
   })
@@ -1422,7 +1491,6 @@ describe('regression e2e (H2)', () => {
     const cell = page.locator('.ProseMirror table td', { hasText: '张三' }).first()
     await waitForVisible(cell)
     await cell.click()
-    await page.waitForTimeout(120)
     const tableMenu = page.locator('.table-bubble-menu')
     await waitForVisible(tableMenu)
 
@@ -1578,7 +1646,7 @@ describe('regression e2e (H2)', () => {
     await trigger.focus()
     await page.keyboard.press('Enter')
 
-    const menu = page.locator('.toolbar-dropdown-menu').first()
+    const menu = page.locator('.toolbar-dropdown-menu:visible').first()
     await waitForVisible(menu)
     await expect(await trigger.getAttribute('aria-expanded')).toBe('true')
 
@@ -1627,7 +1695,7 @@ describe('regression e2e (H2)', () => {
       .locator('.toolbar .toolbar-dropdown-wrapper .toolbar-dropdown-trigger')
       .first()
     await dropdownTrigger.click()
-    const dropdownMenu = page.locator('.toolbar-dropdown-menu').first()
+    const dropdownMenu = page.locator('.toolbar-dropdown-menu:visible').first()
     await waitForVisible(dropdownMenu)
     const dropdownStyles = await dropdownMenu.evaluate((el) => {
       const style = getComputedStyle(el as HTMLElement)
@@ -1684,13 +1752,28 @@ describe('regression e2e (H2)', () => {
     await triggerSelectionToolbarCommand(page, 'setLink')
     let dialog = page.locator('.be-dialog').first()
     await waitForVisible(dialog)
+    await page.waitForTimeout(120)
     await dialog.locator('input.be-input-control').first().fill('#be-regression-anchor')
     await dialog.locator('input.be-input-control').nth(1).fill('初始链接')
     await dialog.locator('.be-dialog-btn--primary').first().click()
+    await expect
+      .poll(
+        async () =>
+          await page
+            .locator('.be-dialog')
+            .isVisible()
+            .catch(() => false),
+        {
+          timeout: 3000,
+        },
+      )
+      .toBe(false)
     const initialLink = page
       .locator('.ProseMirror a[href="#be-regression-anchor"]', { hasText: '初始链接' })
       .first()
     await waitForVisible(initialLink)
+    // 等插入链接对话框完全退场，否则 DOM Range 选区会被残留焦点吞掉
+    await page.waitForTimeout(320)
 
     await selectLinkByHref(page, '#be-regression-anchor')
     await waitForVisible(selectionToolbar)
@@ -2003,17 +2086,24 @@ describe('regression e2e (H2)', () => {
 
     const table = page.locator('.ProseMirror table').first()
     await waitForVisible(table)
-    await revealBlockHandleForSelector(page, '.ProseMirror table')
-    const handle = page.locator('.be-block-handle').first()
+    const box = await table.boundingBox()
+    if (!box) throw new Error('table bounding box missing')
+    await page.mouse.move(box.x + 8, box.y + 24)
+    const handle = page.locator('.be-block-handle--table-block')
     await waitForVisible(handle)
 
     await handle.click()
-    await expect(await page.locator('.be-block-handle-menu').isVisible()).toBe(true)
+    const menu = page.locator('.be-block-handle-menu')
+    await waitForVisible(menu)
+    expect((await menu.textContent()) || '').toMatch(/标题行|Header Row/i)
     await expect(await page.locator('.table-bubble-menu').isVisible()).toBe(false)
-    const focusInTableCell = await page.evaluate(() =>
-      Boolean(document.activeElement?.closest('td,th')),
+    const selected = await page.evaluate(() =>
+      Boolean(
+        document.querySelector('table.be-table-selected') ||
+        document.querySelector('.ProseMirror td.selectedCell, .ProseMirror th.selectedCell'),
+      ),
     )
-    expect(focusInTableCell).toBe(false)
+    expect(selected).toBe(true)
 
     await page.close()
   })
@@ -2042,7 +2132,17 @@ describe('regression e2e (H2)', () => {
         }).length,
     )
 
-    await revealBlockHandleForSelector(page, '.ProseMirror img[alt="drag-image-source"]')
+    await page.evaluate(() =>
+      Promise.all(
+        Array.from(document.images).map((image) => image.decode().catch(() => undefined)),
+      ),
+    )
+    await revealBlockHandleForSelector(
+      page,
+      '.ProseMirror img[alt="drag-image-source"]',
+      5000,
+      true,
+    )
 
     const dragResult = await dragCurrentBlockHandleToTargetParagraph(
       page,
@@ -2209,23 +2309,34 @@ describe('regression e2e (H2)', () => {
     await page.close()
   })
 
-  test('H3.14 表格专项：表格与块 handle 边界可区分', async () => {
+  test('H3.14 表格专项：表格与普通块 handle 边界可区分', async () => {
     if (!browser) throw new Error('browser not initialized')
     const page = await browser.newPage()
     await openTableShowcasePage(page, 'h3-table-showcase-boundary')
 
     const mainTable = page.locator('.ProseMirror table').first()
     await waitForVisible(mainTable)
-    await revealBlockHandleForSelector(page, '.ProseMirror table')
-    const blockHandle = page.locator('.be-block-handle').first()
-    await waitForVisible(blockHandle)
+    const tableBox = await mainTable.boundingBox()
+    if (!tableBox) throw new Error('table box missing')
 
-    const tableHandleCount = await page.locator('.be-table-handle').count()
-    expect(tableHandleCount).toBe(0)
+    // 飞书式：表格内部 hover 不再显示逐单元格 block handle
+    await page.mouse.move(tableBox.x + 120, tableBox.y + 60)
+    await page.waitForTimeout(160)
+    const cellHandleVisible = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.be-block-handle')).some((element) => {
+        if (element.classList.contains('be-block-handle--table-block')) return false
+        return getComputedStyle(element).display !== 'none'
+      }),
+    )
+    expect(cellHandleVisible).toBe(false)
 
-    await blockHandle.click()
-    await expect(await page.locator('.table-bubble-menu').isVisible()).toBe(false)
+    // 表格块 handle 仍应在表格左上角出现
+    await page.mouse.move(tableBox.x + 8, tableBox.y + 24)
+    const tableHandle = page.locator('.be-block-handle--table-block')
+    await waitForVisible(tableHandle)
+    expect(await tableHandle.isVisible()).toBe(true)
 
+    // 普通段落 hover 仍显示普通 block handle
     const paragraph = page
       .locator('.ProseMirror p', {
         hasText: '中间段落：用于验证离开表格区域后块级 handle 的回归展示。',
@@ -2235,9 +2346,15 @@ describe('regression e2e (H2)', () => {
     const paragraphBox = await paragraph.boundingBox()
     if (!paragraphBox) throw new Error('Cannot resolve mid paragraph box')
     await page.mouse.move(paragraphBox.x + 14, paragraphBox.y + paragraphBox.height / 2)
-
-    await waitForVisible(blockHandle)
-    await expect(await blockHandle.isVisible()).toBe(true)
+    await expect
+      .poll(
+        async () =>
+          await page.locator('.be-block-handle:not(.be-block-handle--table-block)').isVisible(),
+        {
+          timeout: 3000,
+        },
+      )
+      .toBe(true)
 
     await page.close()
   })
@@ -2318,6 +2435,725 @@ describe('regression e2e (H2)', () => {
       .not.toMatch(/\bis-loading\b/)
     await expect(await codeBlock.locator('.lang-dropdown-menu.show').count()).toBe(0)
 
+    await page.close()
+  })
+
+  test('H4.1 大数据文档：加载、编辑与外部文档往返', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-large-load')
+
+    const initial = await page.evaluate(() => {
+      const editor = (window as any).__largeDocEditor
+      return {
+        changes: Number((window as any).__largeDocChangeCount || 0),
+        blocks: editor.getDocument().blocks.length,
+        topNodes: document.querySelectorAll('.ProseMirror > *').length,
+      }
+    })
+    expect(initial.blocks).toBeGreaterThan(200)
+    expect(initial.topNodes).toBeGreaterThan(100)
+    expect(initial.changes).toBe(0)
+
+    const marker = `冒烟编辑-${Date.now()}`
+    await page.locator('.ProseMirror > p').first().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(marker)
+
+    await expect
+      .poll(
+        async () =>
+          await page.evaluate(() => {
+            const editor = (window as any).__largeDocEditor
+            return editor
+              .getDocument()
+              .blocks.some((block: any) => String(block.text || '').includes('冒烟编辑-'))
+          }),
+        { timeout: 5000 },
+      )
+      .toBe(true)
+
+    const after = await page.evaluate(() => ({
+      changes: Number((window as any).__largeDocChangeCount || 0),
+      blocks: (window as any).__largeDocEditor.getDocument().blocks.length,
+    }))
+    expect(after.changes).toBeGreaterThan(0)
+    expect(after.blocks).toBe(initial.blocks)
+    await page.close()
+  })
+
+  test('H4.2 长文档滚动：handle 不悬空，滚动后按指针重锚', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-large-scroll')
+
+    const anchor = await page.evaluate(() => {
+      const scroll = document.querySelector('.editor-scroll-area') as HTMLElement
+      scroll.scrollTop = 2500
+      return new Promise<{ x: number; y: number }>((resolve) => {
+        requestAnimationFrame(() => {
+          const target = Array.from(document.querySelectorAll('.ProseMirror p')).find((el) => {
+            if (el.closest('table')) return false
+            const rect = el.getBoundingClientRect()
+            return rect.top > 240 && rect.bottom < window.innerHeight - 200
+          }) as HTMLElement | undefined
+          if (!target) throw new Error('no visible paragraph for scroll test')
+          const draggingAfterStart = document
+            .querySelector('.ProseMirror')
+            ?.getAttribute('data-be-block-dragging')
+          const rect = target.getBoundingClientRect()
+          resolve({ x: rect.left + 12, y: rect.top + rect.height / 2 })
+        })
+      })
+    })
+
+    await page.mouse.move(anchor.x, anchor.y)
+    const handle = page.locator('.be-block-handle').first()
+    await waitForVisible(handle)
+    const before = await page.evaluate(
+      ({ x, y }) => {
+        const handleRect = document.querySelector('.be-block-handle')!.getBoundingClientRect()
+        const under = document.elementFromPoint(x, y)?.closest('p,h1,h2,h3,blockquote,pre,ul,ol,li')
+        return {
+          handleTop: handleRect.top,
+          blockTop: under?.getBoundingClientRect().top ?? NaN,
+          display: getComputedStyle(document.querySelector('.be-block-handle')!).display,
+        }
+      },
+      { x: anchor.x, y: anchor.y },
+    )
+    expect(before.display).not.toBe('none')
+    expect(Math.abs(before.handleTop - before.blockTop)).toBeLessThanOrEqual(6)
+
+    await page.evaluate(() => {
+      const scroll = document.querySelector('.editor-scroll-area') as HTMLElement
+      scroll.scrollTop += 140
+    })
+    await page.waitForTimeout(260)
+
+    // 滚动后指针可能正好落在表格上；重新找一段可见正文，验证 handle 重新贴住目标块
+    const reposition = await page.evaluate(() => {
+      const candidate = Array.from(document.querySelectorAll('.ProseMirror p')).find((element) => {
+        if (element.closest('table')) return false
+        const rect = element.getBoundingClientRect()
+        return rect.top > 260 && rect.bottom < window.innerHeight - 160
+      }) as HTMLElement | undefined
+      if (!candidate) return null
+      const rect = candidate.getBoundingClientRect()
+      return { x: rect.left + 12, y: rect.top + rect.height / 2 }
+    })
+    if (!reposition) throw new Error('no visible paragraph after scroll')
+    await page.mouse.move(reposition.x, reposition.y)
+    await page.waitForTimeout(180)
+    Object.assign(anchor, reposition)
+
+    const after = await page.evaluate(
+      ({ x, y }) => {
+        const handleEl = document.querySelector('.be-block-handle') as HTMLElement
+        const under = document.elementFromPoint(x, y)?.closest('p,h1,h2,h3,blockquote,pre,ul,ol,li')
+        return {
+          display: getComputedStyle(handleEl).display,
+          handleTop: handleEl.getBoundingClientRect().top,
+          blockTop: under?.getBoundingClientRect().top ?? NaN,
+          scrollTop: (document.querySelector('.editor-scroll-area') as HTMLElement).scrollTop,
+        }
+      },
+      { x: anchor.x, y: anchor.y },
+    )
+    expect(after.scrollTop).toBeGreaterThan(2500)
+    expect(after.display).not.toBe('none')
+    expect(Math.abs(after.handleTop - after.blockTop)).toBeLessThanOrEqual(6)
+    await page.close()
+  })
+
+  test('H4.4 大数据文档只读：工具栏/块手柄隐藏且不可编辑', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-large-readonly')
+
+    await page.getByRole('button', { name: '只读预览' }).click()
+    await expect
+      .poll(
+        async () =>
+          await page.evaluate(
+            () => document.querySelector('.ProseMirror')?.getAttribute('contenteditable') ?? '',
+          ),
+        { timeout: 3000 },
+      )
+      .toBe('false')
+    await expect(await page.locator('[data-be-region="toolbar"]').isVisible()).toBe(false)
+    await expect(await page.locator('.be-block-handle').first().isVisible()).toBe(false)
+
+    const before = await page.evaluate(
+      () => (window as any).__largeDocEditor.getDocument().blocks.length,
+    )
+    await page.locator('.ProseMirror').click({ force: true })
+    await page.keyboard.type('只读输入不应生效')
+    await page.waitForTimeout(200)
+    const after = await page.evaluate(() => ({
+      blocks: (window as any).__largeDocEditor.getDocument().blocks.length,
+      text: document.querySelector('.ProseMirror')?.textContent || '',
+    }))
+    expect(after.blocks).toBe(before)
+    expect(after.text).not.toContain('只读输入不应生效')
+    await page.close()
+  })
+
+  test('H4.6 Markdown 导出：表格输出 GFM，再导入仍是表格', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-markdown-export')
+
+    const result = await page.evaluate(async () => {
+      const core = (window as any).__largeDocEditor.core
+      const markdown = await core.exporter.toMarkdownText()
+      const before = document.querySelectorAll('.ProseMirror table').length
+      core.markdownImporter.importText(markdown)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      return {
+        markdown,
+        before,
+        after: document.querySelectorAll('.ProseMirror table').length,
+      }
+    })
+
+    expect(result.before).toBeGreaterThanOrEqual(3)
+    expect(result.after).toBeGreaterThanOrEqual(3)
+    expect(result.markdown).not.toContain('<table')
+    expect(result.markdown).toContain('| 字段 | 类型 | 必填 | 说明 | 示例 |')
+    expect(result.markdown).toMatch(/\n\| --- \| --- \| --- \| --- \| --- \|\n/)
+    await page.close()
+  })
+
+  test('H4.7 PDF 导出：非空、多页且包含正文', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-pdf-export')
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 120_000 }),
+      page.evaluate(() => (window as any).__largeDocEditor.core.exporter.exportToPdf('smoke.pdf')),
+    ])
+    const downloadPath = await download.path()
+    if (!downloadPath) throw new Error('PDF download path missing')
+    const size = statSync(downloadPath).size
+    const raw = readFileSync(downloadPath).toString('latin1')
+    const pageObjects = (raw.match(/\/Type\s*\/Page\b/g) || []).length
+
+    expect(size).toBeGreaterThan(100_000)
+    expect(pageObjects).toBeGreaterThan(3)
+    await page.close()
+  })
+
+  test('H4.8 复制：text/html 保留表格结构，text/plain 可读', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const context = await browser.newContext()
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: appUrl })
+    const page = await context.newPage()
+    await openLargeDocPage(page, 'h4-copy')
+
+    await page.evaluate(() => {
+      ;(window as any).__copyEvents = []
+      document.addEventListener('copy', (event) => {
+        const data = event.clipboardData
+        ;(window as any).__copyEvents.push({
+          types: data ? [...data.types] : [],
+          text: data ? data.getData('text/plain') : '',
+          html: data ? data.getData('text/html') : '',
+        })
+      })
+      const editor = (window as any).__largeDocEditor.core.editor
+      editor.commands.focus()
+      editor.commands.selectAll()
+    })
+    await page.keyboard.press('ControlOrMeta+c')
+    await page.waitForTimeout(250)
+
+    const copied = await page.evaluate(() => (window as any).__copyEvents[0])
+    expect(copied.types).toEqual(expect.arrayContaining(['text/html', 'text/plain']))
+    expect(copied.html).toContain('<table')
+    expect(copied.html).toContain('data-block-id')
+    expect(copied.text).toContain('大数据可用性冒烟文档')
+    expect(copied.text).toContain('| 字段 | 类型 | 必填 | 说明 | 示例 |')
+    expect(copied.text).toContain('- 场景 4 参数 A：需要校验用户、租户与数据权限。')
+    expect(copied.text.length).toBeGreaterThan(1000)
+
+    const clipboardText = await page.evaluate(() => navigator.clipboard.readText())
+    expect(clipboardText).toContain('大数据可用性冒烟文档')
+    await context.close()
+  })
+
+  test('H4.9 Markdown 全格式导出：标题/列表/任务/缩进/Callout/表格/分割线', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-markdown-full-format')
+
+    const sample = readFileSync(
+      path.resolve(APP_CWD, '../../docs/usage/format-compatibility-sample.md'),
+      'utf8',
+    )
+
+    const markdown = await page.evaluate(async (source) => {
+      const core = (window as any).__largeDocEditor.core
+      core.markdownImporter.importText(source)
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      return core.exporter.toMarkdownText()
+    }, sample)
+
+    expect(markdown).toContain('基础文本样式')
+    expect(markdown).toContain('未完成任务')
+    expect(markdown).toContain('indent:1')
+    expect(markdown).toContain('!INFO')
+    expect(markdown).toContain('| 模块 | 样式能力 | 预期结果 | 验收状态 |')
+    expect(markdown).toContain('---')
+    expect(markdown).not.toContain('<table')
+    await page.close()
+  })
+
+  test('H4.10 图片资源刷新：展示地址更新，文档仍保留原始 fileId', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openScenePage(
+      page,
+      'h4-image-refresh',
+      '/scenes/external-document?lang=zh-CN&theme=light',
+      '外部块文档接入（CMS 示例）',
+      '接口知识库示例',
+    )
+
+    const result = await page.evaluate(async () => {
+      const editor = (window as any).__externalDocEditor
+      const image = document.querySelector('.ProseMirror img') as HTMLImageElement | null
+      if (!editor || !image) return null
+      const before = image.getAttribute('src') || ''
+      const next =
+        'data:image/svg+xml;charset=utf-8,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80">' +
+            '<rect width="320" height="80" fill="#22c55e"/></svg>',
+        )
+      ;(window as any).__externalDocAssets.file_demo_cover = next
+      editor.refreshImageSources()
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      const imageBlock = editor.getDocument().blocks.find((block: any) => block.type === 'image')
+      return {
+        before,
+        after: image.getAttribute('src') || '',
+        rawSrc: imageBlock?.src,
+        changed: before !== (image.getAttribute('src') || ''),
+      }
+    })
+
+    expect(result).not.toBeNull()
+    expect(result!.changed).toBe(true)
+    expect(result!.after).toContain('22c55e')
+    expect(result!.rawSrc).toBe('file_demo_cover')
+    await page.close()
+  })
+
+  test('H4.11 表格多选：Shift+点击形成矩形 CellSelection', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-range-selection')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const start = table.locator('tr').nth(1).locator('td,th').nth(1)
+    const end = table.locator('tr').nth(2).locator('td,th').nth(2)
+    const startBox = await start.boundingBox()
+    const endBox = await end.boundingBox()
+    if (!startBox || !endBox) throw new Error('table cell boxes missing')
+
+    await page.mouse.click(startBox.x + startBox.width / 2, startBox.y + startBox.height / 2)
+    await page.keyboard.down('Shift')
+    await page.mouse.click(endBox.x + endBox.width / 2, endBox.y + endBox.height / 2)
+    await page.keyboard.up('Shift')
+    await page.waitForTimeout(160)
+
+    const selection = await page.evaluate(() => {
+      const core = (window as any).__sceneEditor
+      return {
+        type: core?.editor?.state?.selection?.constructor?.name || '',
+        cells: document.querySelectorAll(
+          '.ProseMirror td.selectedCell, .ProseMirror th.selectedCell',
+        ).length,
+      }
+    })
+    expect(selection.type).toContain('CellSelection')
+    expect(selection.cells).toBeGreaterThanOrEqual(2)
+    await page.close()
+  })
+
+  test('H4.12 表级菜单：五组入口与表格缩进', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-menu-groups')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('table box missing')
+    await page.mouse.move(box.x + 8, box.y + 24)
+    const tableHandle = page.locator('.be-block-handle--table-block')
+    await waitForVisible(tableHandle)
+    await tableHandle.click()
+
+    const menu = page.locator('.be-block-handle-menu')
+    await waitForVisible(menu)
+    const text = (await menu.textContent()) || ''
+    for (const label of [
+      '同步块',
+      '缩进',
+      '剪切',
+      '复制块',
+      '删除块',
+      '分享',
+      '保存为模板',
+      '复制块链接',
+      '标题行',
+      '标题列',
+      '均分列宽',
+      '在下方添加',
+    ]) {
+      expect(text).toContain(label)
+    }
+
+    const indentButton = menu.locator('button', { hasText: '缩进' }).first()
+    await indentButton.click()
+    await expect
+      .poll(async () => await table.getAttribute('data-indent'), { timeout: 3000 })
+      .toBe('1')
+    await page.close()
+  })
+
+  test('H4.13 表级菜单：剪切删除整表', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const context = await browser.newContext()
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: appUrl })
+    const page = await context.newPage()
+    await openTableShowcasePage(page, 'h4-table-cut')
+
+    const before = await page.locator('.ProseMirror table').count()
+    expect(before).toBeGreaterThan(0)
+    const { menu } = await openTableBlockMenu(page)
+    await menu.locator('button', { hasText: '剪切' }).first().click()
+
+    await expect
+      .poll(async () => await page.locator('.ProseMirror table').count(), { timeout: 3000 })
+      .toBe(before - 1)
+    await context.close()
+  })
+
+  test('H4.14 表级菜单：保存模板触发宿主 action', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-save-template')
+
+    await page.evaluate(() => {
+      ;(window as any).__blockActions = []
+      ;(window as any).__sceneEditor.events.on('blockAction', (event: any) => {
+        ;(window as any).__blockActions.push({
+          action: event.action,
+          blockId: event.blockId,
+          nodeType: event.node?.type,
+        })
+      })
+    })
+
+    const { menu } = await openTableBlockMenu(page)
+    await menu.locator('button', { hasText: '保存为模板' }).first().click()
+    await expect
+      .poll(async () => await page.evaluate(() => (window as any).__blockActions), {
+        timeout: 3000,
+      })
+      .toHaveLength(1)
+
+    const actions = await page.evaluate(() => (window as any).__blockActions)
+    expect(actions[0].action).toBe('saveAsTemplate')
+    expect(actions[0].nodeType).toBe('table')
+    await page.close()
+  })
+
+  test('H4.15 表级菜单：同步块触发宿主 action', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-sync')
+
+    await page.evaluate(() => {
+      ;(window as any).__blockActions = []
+      ;(window as any).__sceneEditor.events.on('blockAction', (event: any) => {
+        ;(window as any).__blockActions.push(event.action)
+      })
+    })
+
+    const { menu } = await openTableBlockMenu(page)
+    await menu.locator('button', { hasText: '同步块' }).first().click()
+    await expect
+      .poll(async () => await page.evaluate(() => (window as any).__blockActions), {
+        timeout: 3000,
+      })
+      .toEqual(['sync'])
+    await page.close()
+  })
+
+  test('H4.16 模态弹窗：block handle 隐藏且弹窗层级高于编辑器 chrome', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-modal-handle')
+
+    await selectTextInParagraph(page, '这份文档用于验证长文档滚动')
+    await waitForVisible(page.locator('.be-selection-tooltip'))
+    await triggerSelectionToolbarCommand(page, 'setLink')
+    const overlay = page.locator('.be-dialog-overlay').first()
+    await waitForVisible(overlay)
+
+    const overlayZIndex = await overlay.evaluate((element) =>
+      Number(getComputedStyle(element).zIndex),
+    )
+    expect(overlayZIndex).toBeGreaterThan(240050)
+
+    // 弹窗打开时把鼠标移回正文区域，handle 也不得浮在弹窗上
+    const editorBox = await page.locator('.ProseMirror').boundingBox()
+    if (editorBox) {
+      await page.mouse.move(editorBox.x + 120, editorBox.y + 80)
+    }
+    await page.waitForTimeout(200)
+    const visibleHandles = await page
+      .locator('.be-block-handle')
+      .evaluateAll(
+        (elements) =>
+          elements.filter((element) => getComputedStyle(element).display !== 'none').length,
+      )
+    expect(visibleHandles).toBe(0)
+    await page.close()
+  })
+
+  test('H4.17 多选块：选中描边不被容器裁掉', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openLargeDocPage(page, 'h4-multiselect-outline')
+
+    await page.evaluate(() => {
+      const core = (window as any).__largeDocEditor.core
+      const positions: number[] = []
+      core.editor.state.doc.forEach((_node: any, offset: number) => {
+        if (positions.length < 3) positions.push(offset)
+      })
+      positions.forEach((position) => core.editor.commands.toggleBlockSelection(position))
+    })
+    await page.waitForTimeout(200)
+
+    const result = await page.evaluate(() => {
+      const container = document.querySelector(
+        '.be-block-multiselect-overlays',
+      ) as HTMLElement | null
+      const overlays = Array.from(
+        document.querySelectorAll<HTMLElement>('.be-block-multiselect-selected-overlay'),
+      )
+      if (!container || !overlays.length) return null
+      const containerRect = container.getBoundingClientRect()
+      return {
+        count: overlays.length,
+        overflow: getComputedStyle(container).overflow,
+        clipped: overlays.filter((overlay) => {
+          const rect = overlay.getBoundingClientRect()
+          return rect.right > containerRect.right + 0.5 || rect.bottom > containerRect.bottom + 0.5
+        }).length,
+        outlines: overlays.map((overlay) => getComputedStyle(overlay).outlineWidth),
+      }
+    })
+    expect(result).not.toBeNull()
+    expect(result!.count).toBeGreaterThanOrEqual(3)
+    expect(result!.overflow).toBe('visible')
+    expect(result!.clipped).toBe(0)
+    expect(result!.outlines.every((width) => width === '1px')).toBe(true)
+    await page.close()
+  })
+
+  test('H4.18 表格插入：飞书风格尺寸选择器', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openRegressionPage(page, 'h4-table-insert-picker')
+
+    let tableButton = page.locator('.toolbar button[aria-label="插入表格"]:visible').first()
+    if ((await tableButton.count()) === 0) {
+      await page.locator('.toolbar .more-btn').first().click()
+      tableButton = page.locator('.toolbar-more-menu button[aria-label="插入表格"]').first()
+    }
+    await waitForVisible(tableButton)
+    await tableButton.click()
+
+    const picker = page.locator('.be-table-insert-picker')
+    await waitForVisible(picker)
+    const target = picker.locator('.be-table-insert-picker__cell[data-row="4"][data-col="3"]')
+    await target.hover()
+    expect(await picker.locator('.be-table-insert-picker__count').textContent()).toBe('3 × 4')
+    await target.click()
+
+    await expect
+      .poll(async () => await page.locator('.ProseMirror table').count(), { timeout: 3000 })
+      .toBeGreaterThanOrEqual(2)
+    const insertedShape = await page.locator('.ProseMirror table').evaluateAll((tables) =>
+      tables.some((table) => {
+        const rows = table.querySelectorAll('tr')
+        return rows.length === 4 && rows[0]?.querySelectorAll('th').length === 3
+      }),
+    )
+    expect(insertedShape).toBe(true)
+    await page.close()
+  })
+
+  test('H4.19 表格边缘插入行：点击加号后光标不跳到首格', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-edge-insert')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    await table.scrollIntoViewIfNeeded()
+    const tableBox = await table.boundingBox()
+    const rowBox = await table.locator('tr').nth(2).boundingBox()
+    const cellBox = await table.locator('tr').nth(2).locator('td,th').nth(2).boundingBox()
+    if (!tableBox || !rowBox || !cellBox) throw new Error('table geometry missing')
+
+    await page.mouse.click(cellBox.x + 12, cellBox.y + 12)
+    const before = await page.evaluate(() => {
+      const editor = (window as any).__sceneEditor.editor
+      const selection = editor.state.selection
+      const $from = selection.$from
+      for (let depth = $from.depth; depth >= 0; depth -= 1) {
+        const node = $from.node(depth)
+        if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+          return { text: node.textContent, pos: selection.from }
+        }
+      }
+      return null
+    })
+    expect(before).not.toBeNull()
+
+    await page.mouse.move(tableBox.x + 80, rowBox.y + 10)
+    await page.waitForTimeout(60)
+    await page.mouse.move(tableBox.x - 2, rowBox.y + rowBox.height - 2)
+    const insertButton = page.locator('.be-table-interaction__insert-plus')
+    await waitForVisible(insertButton)
+    const rowCountBefore = await table.locator('tr').count()
+    await insertButton.click()
+
+    await expect
+      .poll(async () => await table.locator('tr').count(), { timeout: 3000 })
+      .toBe(rowCountBefore + 1)
+    const after = await page.evaluate(() => {
+      const editor = (window as any).__sceneEditor.editor
+      const selection = editor.state.selection
+      const $from = selection.$from
+      for (let depth = $from.depth; depth >= 0; depth -= 1) {
+        const node = $from.node(depth)
+        if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+          return { text: node.textContent }
+        }
+      }
+      return null
+    })
+    expect(after).not.toBeNull()
+    expect(after!.text).toBe(before!.text)
+    await page.close()
+  })
+
+  test('H4.20 表格边缘插入列：点击加号后光标不跳到首格', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-edge-insert-column')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    await table.scrollIntoViewIfNeeded()
+    const tableBox = await table.boundingBox()
+    const targetCell = table.locator('tr').nth(2).locator('td,th').nth(1)
+    const cellBox = await targetCell.boundingBox()
+    if (!tableBox || !cellBox) throw new Error('table geometry missing')
+
+    await page.mouse.click(cellBox.x + 12, cellBox.y + 12)
+    const before = await page.evaluate(() => {
+      const editor = (window as any).__sceneEditor.editor
+      const $from = editor.state.selection.$from
+      for (let depth = $from.depth; depth >= 0; depth -= 1) {
+        const node = $from.node(depth)
+        if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+          return node.textContent
+        }
+      }
+      return null
+    })
+    expect(before).not.toBeNull()
+
+    await page.mouse.move(tableBox.x + 80, tableBox.y + 30)
+    await page.waitForTimeout(60)
+    await page.mouse.move(cellBox.x + cellBox.width - 1, tableBox.y - 2)
+    const insertButton = page.locator('.be-table-interaction__insert-plus')
+    await waitForVisible(insertButton)
+    const columnCountBefore = await table.locator('tr').first().locator('th,td').count()
+    await insertButton.click()
+
+    await expect
+      .poll(async () => await table.locator('tr').first().locator('th,td').count(), {
+        timeout: 3000,
+      })
+      .toBe(columnCountBefore + 1)
+    const after = await page.evaluate(() => {
+      const editor = (window as any).__sceneEditor.editor
+      const $from = editor.state.selection.$from
+      for (let depth = $from.depth; depth >= 0; depth -= 1) {
+        const node = $from.node(depth)
+        if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+          return node.textContent
+        }
+      }
+      return null
+    })
+    expect(after).toBe(before)
+    await page.close()
+  })
+
+  test('H4.21 表格边缘选择行/列：CellSelection 与飞书一致', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-edge-selection')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    await table.scrollIntoViewIfNeeded()
+    const tableBox = await table.boundingBox()
+    const rowBox = await table.locator('tr').nth(2).boundingBox()
+    const columnCellBox = await table.locator('tr').nth(1).locator('td,th').nth(2).boundingBox()
+    if (!tableBox || !rowBox || !columnCellBox) throw new Error('table geometry missing')
+
+    await page.mouse.click(tableBox.x - 4, rowBox.y + rowBox.height / 2)
+    await page.waitForTimeout(160)
+    const rowSelection = await page.evaluate(() => {
+      const selection = (window as any).__sceneEditor.editor.state.selection
+      return {
+        type: selection.constructor.name,
+        cells: document.querySelectorAll(
+          '.ProseMirror td.selectedCell, .ProseMirror th.selectedCell',
+        ).length,
+      }
+    })
+    expect(rowSelection.type).toContain('CellSelection')
+    expect(rowSelection.cells).toBeGreaterThanOrEqual(3)
+
+    await page.mouse.click(columnCellBox.x + columnCellBox.width / 2, tableBox.y - 4)
+    await page.waitForTimeout(160)
+    const columnSelection = await page.evaluate(() => {
+      const selection = (window as any).__sceneEditor.editor.state.selection
+      return {
+        type: selection.constructor.name,
+        cells: document.querySelectorAll(
+          '.ProseMirror td.selectedCell, .ProseMirror th.selectedCell',
+        ).length,
+      }
+    })
+    expect(columnSelection.type).toContain('CellSelection')
+    expect(columnSelection.cells).toBeGreaterThanOrEqual(2)
     await page.close()
   })
 

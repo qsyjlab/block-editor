@@ -1,0 +1,5 @@
+@import './index.css';
+@import './components.css';
+
+@tailwind components;
+@tailwind utilities;

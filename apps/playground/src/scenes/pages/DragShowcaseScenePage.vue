@@ -32,7 +32,7 @@ const DRAG_SHOWCASE_CONTENT = `
     </tbody>
   </table>
   <p id="drag-source-image">
-    <img src="https://picsum.photos/760/240?random=301" alt="drag-image-source" title="drag-image-source" />
+    <img src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='760' height='240'%3E%3Crect width='760' height='240' fill='%23dbeafe'/%3E%3Ctext x='380' y='128' font-size='24' text-anchor='middle' fill='%232563eb'%3Edrag image source%3C/text%3E%3C/svg%3E" alt="drag-image-source" title="drag-image-source" />
   </p>
 
   <p id="drag-target-anchor">拖拽目标锚点段落：请将上面的段落、引用、代码块、图片块拖到此段落前后。</p>

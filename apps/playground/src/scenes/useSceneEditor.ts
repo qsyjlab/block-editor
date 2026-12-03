@@ -60,6 +60,7 @@ export function useSceneEditor(
   const destroyEditor = () => {
     editor?.destroy()
     editor = null
+    delete (window as unknown as Record<string, unknown>).__sceneEditor
     if (editorContainer.value) {
       editorContainer.value.innerHTML = ''
     }
@@ -75,6 +76,7 @@ export function useSceneEditor(
       options,
     )
     editor = create(container, context)
+    ;(window as unknown as Record<string, unknown>).__sceneEditor = editor
   }
 
   onMounted(createEditor)

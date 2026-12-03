@@ -169,3 +169,28 @@
 4. 未完成验证前不得标记 done；遇阻塞改为 blocked 并写出方案 A/B 与推荐方案。
 5. 如需废弃或替换 docs/todo/current.md，必须先归档旧 current 到 docs/todo/history，并在新旧文件中写明互链，同时更新 docs/todo/executed.md 的归档目录。
 ```
+
+## 9. 文件命名规范（强制，2026-06-03 起）
+
+新增文件、目录、脚本、文档、样式统一使用**小写 ASCII + 横杆（kebab-case）**，例如：
+
+- `table-interaction.md`
+- `table-interaction-rewrite.md`
+- `table-interaction-controller.ts`
+- `table-geometry.ts`
+- `docs/usage/export-copy-matrix.md`
+
+禁止：
+
+- 驼峰：`TableInteractionController.ts`
+- 下划线：`table_interaction.ts`
+- 中文/空格：`表格交互 计划.md`
+- 大小写混用：`ExportMatrix.md`
+
+例外：
+
+- 框架或工具强制的文件名：`package.json`、`vite.config.ts`、`index.ts`、`README.md`、`AGENTS.md`；
+- 已有历史文件可逐步迁移，但**新增文件必须遵守**；
+- 文件名中的业务缩写保持可读，不为了短而缩写过度。
+
+评审要求：新增文件的命名不符合本规范时，不允许直接合入。

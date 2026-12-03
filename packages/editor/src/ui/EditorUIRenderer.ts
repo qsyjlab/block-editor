@@ -65,6 +65,8 @@ export interface EditorUIRendererOptions {
   modules?: Partial<Record<EditorUIModuleId, EditorUIModuleDefinition>>
   plugins?: EditorUIPlugins
   layout?: EditorUILayoutDefinition
+  /** 只读展示：隐藏工具栏并关闭编辑能力；可在运行期通过 setReadonly 切换 */
+  readonly?: boolean
 }
 
 export interface OutlineDataItem {
@@ -228,6 +230,7 @@ export class EditorUIRenderer {
     const normalizedOptions = normalizeRendererOptions(options)
     this.editorCore = editorCore
     this.container = container
+    this.container.classList.add('be-editor-root')
     this.options = {
       toolbarMode: normalizedOptions.toolbarMode || 'top',
       commentPanelDefaultVisible: normalizedOptions.commentPanelDefaultVisible ?? false,
@@ -240,6 +243,7 @@ export class EditorUIRenderer {
       modules: normalizedOptions.modules,
       plugins: normalizedOptions.plugins,
       layout: normalizedOptions.layout,
+      readonly: normalizedOptions.readonly,
     }
 
     this.i18n = resolveEditorI18n(this.options.i18n || this.editorCore.i18n)
@@ -275,6 +279,9 @@ export class EditorUIRenderer {
     this.applyLayoutSchemaToSlots()
     this.applyTheme()
     this.applyLayoutDataAttributes()
+    if (normalizedOptions.readonly !== undefined) {
+      this.setReadonly(normalizedOptions.readonly)
+    }
     this.moduleDefinitions = this.buildModuleDefinitions(this.options.modules)
 
     this.editorCore.events.on('toggleCommentPanel', () => this.toggleCommentPanel())
@@ -298,6 +305,16 @@ export class EditorUIRenderer {
     this.tiptapElement.addEventListener('mouseover', this.handleEditorLinkHover)
     this.tiptapElement.addEventListener('mouseout', this.handleEditorLinkLeave)
     queueMicrotask(() => this.navigateToCurrentHash())
+  }
+
+  /**
+   * 切换只读展示态。
+   * - 通过 `data-be-readonly` 交给样式隐藏工具栏/图片控制条；
+   * - 编辑能力本身由 `EditorCore.setEditable` 关闭。
+   */
+  public setReadonly(readonly: boolean) {
+    this.container.dataset.beReadonly = readonly ? 'true' : 'false'
+    this.editorCore.setEditable(!readonly)
   }
 
   public toggleCommentPanel() {
@@ -882,5 +899,13 @@ export class EditorUIRenderer {
     this.editorCore.events.off('focusCommentThread', this.focusCommentThreadHandler)
     Object.values(this.mountedModules).forEach((module) => module?.unmount?.())
     this.commentPanelInstance = null
+
+    window.removeEventListener('hashchange', this.handleHashChange)
+    if (this.tiptapElement) {
+      this.tiptapElement.removeEventListener('click', this.handleEditorLinkClick)
+      this.tiptapElement.removeEventListener('click', this.handleEditorCommentClick)
+      this.tiptapElement.removeEventListener('mouseover', this.handleEditorLinkHover)
+      this.tiptapElement.removeEventListener('mouseout', this.handleEditorLinkLeave)
+    }
   }
 }

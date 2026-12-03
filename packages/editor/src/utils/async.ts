@@ -20,13 +20,25 @@ export function throttle<T extends (...args: any[]) => any>(
   func: T,
   limit: number,
 ): (...args: Parameters<T>) => void {
-  let inThrottle = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let lastArgs: Parameters<T> | null = null
+  let lastThis: any = null
 
   return function (this: any, ...args: Parameters<T>) {
-    if (!inThrottle) {
-      func.apply(this, args)
-      inThrottle = true
-      setTimeout(() => (inThrottle = false), limit)
-    }
+    lastArgs = args
+    lastThis = this
+    if (timer !== null) return
+
+    func.apply(this, args)
+    lastArgs = null
+    timer = setTimeout(() => {
+      timer = null
+      if (!lastArgs) return
+      const nextArgs = lastArgs
+      const nextThis = lastThis
+      lastArgs = null
+      lastThis = null
+      func.apply(nextThis, nextArgs)
+    }, limit)
   }
 }

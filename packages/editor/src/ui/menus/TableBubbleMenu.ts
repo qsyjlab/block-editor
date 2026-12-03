@@ -1,3 +1,4 @@
+import { NodeSelection } from 'prosemirror-state'
 import { computePosition, flip, shift, offset, autoUpdate } from '@floating-ui/dom'
 import { EditorCore } from '../../core/EditorCore'
 import { ToolbarItem } from '../toolbar/ToolbarItem'
@@ -129,8 +130,11 @@ export class TableBubbleMenu {
     const editor = this.editorCore.editor
     const selection = editor.state.selection
 
+    // 飞书契约：光标只要在表格内（含单元格编辑态）就显示表格工具栏。
+    // 文本选区仍可同时显示文本工具栏；表格工具栏负责表格上下文操作。
+    if (editor.isActive('table')) return true
     if (isCellSelection(selection)) return true
-    if (!selection.empty) return true
+    if (selection instanceof NodeSelection && selection.node.type.name === 'table') return true
     if (this.isToolbarInteracting()) return true
     return false
   }

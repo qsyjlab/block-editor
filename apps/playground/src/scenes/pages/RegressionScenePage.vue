@@ -25,7 +25,7 @@ useSceneEditor('regression', editorContainer, (container, context) => {
 function buildRegressionResult(): RegressionResult {
   return { ok: true };
 }</code></pre>
-      <p id="be-regression-image-block"><img src="https://picsum.photos/720/240?random=98" alt="regression-image" title="regression-image" /></p>
+      <p id="be-regression-image-block"><img src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='720' height='240'%3E%3Crect width='720' height='240' fill='%23e0f2fe'/%3E%3Ctext x='360' y='128' font-size='22' text-anchor='middle' fill='%230369a1'%3Eregression image%3C/text%3E%3C/svg%3E" alt="regression-image" title="regression-image" /></p>
       <p id="be-code-after-paragraph">代码块后续段落：用于验证粘贴不会跳出代码块。</p>
       <blockquote>请把光标移入表格，验证表格工具栏文案和操作是否正确。</blockquote>
       <p>请将鼠标移到左侧块手柄，验证菜单项样式和暗黑模式下拉是否一致。</p>

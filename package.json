@@ -4,6 +4,10 @@
   "scripts": {
     "dev": "pnpm -r dev",
     "build": "pnpm -r build",
+    "build:editor:npm": "pnpm --filter @block-editor/editor build:npm",
+    "build:editor:lib": "pnpm --filter @block-editor/editor build:lib",
+    "build:editor:release": "pnpm --filter @block-editor/editor build:release",
+    "pack:editor": "pnpm --filter @block-editor/editor pack:release",
     "lint": "eslint \"packages/**/src/**/*.{js,jsx,ts,tsx,vue}\" \"apps/**/src/**/*.{js,jsx,ts,tsx,vue}\"",
     "lint:fix": "eslint \"packages/**/src/**/*.{js,jsx,ts,tsx,vue}\" \"apps/**/src/**/*.{js,jsx,ts,tsx,vue}\" --fix",
     "format": "prettier . --write",
@@ -27,5 +31,15 @@
   "dependencies": {
     "@vitejs/plugin-vue": "^6.0.4",
     "vue": "^3.5.29"
+  },
+  "pnpm": {
+    "overrides": {
+      "@tiptap/core": "2.27.2",
+      "@tiptap/pm": "2.27.2",
+      "prosemirror-model": "1.25.13",
+      "prosemirror-state": "1.4.4",
+      "prosemirror-view": "1.44.0",
+      "prosemirror-tables": "1.8.5"
+    }
   }
 }

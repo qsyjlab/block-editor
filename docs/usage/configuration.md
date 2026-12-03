@@ -9,6 +9,34 @@
 - `i18n`：语言配置（`zh-CN` / `en-US` 或词条对象）。
 - `uiConfig`：操作栏配置。
 - `collaboration`：协作配置（room/user/ws）。
+- `editable`：是否可编辑，默认 `true`；运行期用 `core.setEditable()` 切换。
+- `blockIds`：顶层块自动补齐 `blockId`（`true` 或自定义生成器），默认关闭。
+- `resolveImageSrc`：图片展示地址解析，不写回文档。
+
+## createBlockEditor（推荐）
+
+`createBlockEditor` 在 `EditorCore + EditorUIRenderer` 上封装了生命周期、只读态、
+外部文档编解码与资源地址刷新：
+
+```ts
+import { createBlockEditor } from '@block-editor/editor'
+import '@block-editor/editor/style.css'
+
+const editor = createBlockEditor({
+  container,
+  document,
+  codec,
+  editable: true,
+  ui: { theme: 'light', layout: { preset: 'default' } },
+  resolveImageSrc: (src) => assetUrls.get(src) || src,
+  onChange: ({ document }) => save(document),
+})
+
+editor.refreshImageSources()
+editor.destroy()
+```
+
+完整契约见 [独立发布与外部文档接入](/usage/standalone-integration)。
 
 ## EditorUIRenderer
 
@@ -17,6 +45,7 @@
 - `toolbarMode`: `"top" | "inline"`
 - `theme`: `"light" | "dark" | "auto"`
 - `commentPanelDefaultVisible`: `boolean`
+- `readonly`: `boolean`，只读展示；运行期可用 `renderer.setReadonly()` 切换
 - `layout`: 推荐单入口（`preset / builder / regions / modules / plugins`）
 - `layoutBuilder`: 自定义布局构造函数
 - `layoutSchema`: 模块区域与可见性配置

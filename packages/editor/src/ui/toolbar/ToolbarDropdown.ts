@@ -86,10 +86,9 @@ export class ToolbarDropdown {
 
   private resolveOverlayHost(): HTMLElement {
     const editorRoot = this.editorCore.editor.options.element as HTMLElement
-    const host =
-      (editorRoot.closest('[data-be-overlay-container="true"]') as HTMLElement | null) ||
-      (editorRoot.closest('[data-be-ui-root="true"]') as HTMLElement | null)
-    return host || resolveUILayerHost('dropdown', editorRoot)
+    // 表格热区/插入控件挂在全局 overlay 层；下拉菜单必须进入更高的 dropdown 层，
+    // 否则菜单会被表格列/行热区拦截点击。
+    return resolveUILayerHost('dropdown', editorRoot)
   }
 
   public getElement(): HTMLElement {
@@ -200,6 +199,7 @@ export class ToolbarDropdown {
     const openedFromMoreMenu = Boolean(ownerMoreMenu)
     this.menu.dataset.ownerInMore = openedFromMoreMenu ? 'true' : 'false'
     this.menu.dataset.ownerMoreId = ownerMoreMenu?.dataset.beMoreId ?? ''
+    this.menu.style.pointerEvents = 'auto'
     this.overlayHost.appendChild(this.menu)
     this.renderMenuItems()
 
@@ -226,12 +226,7 @@ export class ToolbarDropdown {
       computePosition(this.trigger, this.menu, {
         placement: 'bottom-start',
         strategy: 'fixed',
-        middleware: [
-          offset(4),
-          flip(),
-          shift({ padding: 5 }),
-          ...(inTableBubble ? [] : [hide()]),
-        ],
+        middleware: [offset(4), flip(), shift({ padding: 5 }), ...(inTableBubble ? [] : [hide()])],
       }).then(({ x, y, middlewareData }) => {
         if (!inTableBubble && middlewareData.hide?.referenceHidden) {
           this.close()

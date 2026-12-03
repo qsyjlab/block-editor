@@ -5,8 +5,14 @@ import type { EditorI18n } from '../../i18n'
 import type { SlashCommandItem } from '../../extensions/SlashCommand'
 import type { ToolbarItemType } from '../toolbar/ToolbarRegistry'
 import { icons } from '../toolbar/icons'
+import { openTableInsertPicker } from '../menus/table-insert-picker'
 
-export type FeatureSurface = 'toolbar' | 'selection-toolbar' | 'slash' | 'block-handle' | 'insert-menu'
+export type FeatureSurface =
+  | 'toolbar'
+  | 'selection-toolbar'
+  | 'slash'
+  | 'block-handle'
+  | 'insert-menu'
 export type FeatureGroup = 'block-style' | 'list' | 'insert'
 
 export interface EditorFeature {
@@ -51,6 +57,7 @@ export interface BlockHandleFeatureContext {
   insertParagraphBelow?: () => void
   openCommentPanel?: () => void
   promptImageSrc?: () => string | null
+  onInsertTable?: () => void
 }
 
 function runFeatureCommand(feature: EditorFeature, ctx: FeatureRunContext) {
@@ -71,21 +78,21 @@ function runFeatureCommand(feature: EditorFeature, ctx: FeatureRunContext) {
   }
 }
 
-function createTableJson(rows = 3, cols = 3) {
+export function createTableJson(rows = 3, cols = 3, withHeaderRow = true) {
   return {
     type: 'table',
-    content: Array.from({ length: rows }, () => ({
+    content: Array.from({ length: rows }, (_, rowIndex) => ({
       type: 'tableRow',
       content: Array.from({ length: cols }, () => ({
-        type: 'tableCell',
+        type: rowIndex === 0 && withHeaderRow ? 'tableHeader' : 'tableCell',
         content: [{ type: 'paragraph' }],
       })),
     })),
   }
 }
 
-function createTableWithTrailingParagraphJson(rows = 3, cols = 3) {
-  return [createTableJson(rows, cols), { type: 'paragraph' }]
+export function createTableWithTrailingParagraphJson(rows = 3, cols = 3, withHeaderRow = true) {
+  return [createTableJson(rows, cols, withHeaderRow), { type: 'paragraph' }]
 }
 
 export function createBlockFeatures(
@@ -229,11 +236,7 @@ export function createBlockFeatures(
       args: { rows: 3, cols: 3, withHeaderRow: false },
       keywords: ['table', slash.tableTitle],
       run: ({ editor }) => {
-        editor
-          .chain()
-          .focus()
-          .insertContent(createTableWithTrailingParagraphJson())
-          .run()
+        openTableInsertPicker(editor, { title: toolbar.insertTable })
       },
     },
     {
@@ -351,7 +354,10 @@ export function createBlockHandleFeatureItems(
     if (feature.id === 'horizontalRule') {
       action = () => ctx.replaceCurrentBlockWith({ type: 'horizontalRule' })
     } else if (feature.id === 'table') {
-      action = () => ctx.replaceCurrentBlockWith(createTableWithTrailingParagraphJson())
+      action = () => {
+        if (ctx.onInsertTable) ctx.onInsertTable()
+        else ctx.replaceCurrentBlockWith(createTableWithTrailingParagraphJson())
+      }
     } else if (feature.id === 'callout') {
       action = () =>
         ctx.replaceCurrentBlockWith({
@@ -370,7 +376,9 @@ export function createBlockHandleFeatureItems(
   })
 }
 
-export function createImageInsertHandleItem(ctx: BlockHandleFeatureContext): BlockHandleFeatureItem {
+export function createImageInsertHandleItem(
+  ctx: BlockHandleFeatureContext,
+): BlockHandleFeatureItem {
   return {
     id: 'image',
     label: ctx.labelOverrides?.image || resolveEditorI18n(ctx.i18nInput).blockHandle.insertImage,

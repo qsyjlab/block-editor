@@ -10,6 +10,8 @@
 
 ## 关键入口
 
+- 独立接入入口（推荐）：`packages/editor/src/integration/createBlockEditor.ts`
+- 外部文档编解码契约：`packages/editor/src/integration/document-codec.ts`
 - 编辑能力入口：`packages/editor/src/core/EditorCore.ts`
 - UI 入口：`packages/editor/src/ui/EditorUIRenderer.ts`
 - 选区工具栏：`packages/editor/src/extensions/SelectionTooltip.ts`
@@ -17,7 +19,8 @@
 
 ## 当前设计原则
 
-1. 布局优先普通代码写法（按场景页面直接写）。
-2. 模块能力可按 `layoutSchema.modules` 迁移区域或关闭。
-3. 暗黑模式必须依赖主题 token，不允许孤岛硬编码颜色。
-4. 每个功能改动必须同步更新调用链与文档（见“文档更新规范”）。
+1. 编辑器内核保持业务无关：外部文档模型只能通过 `DocumentCodec` 在宿主侧映射，禁止把知识库/CMS 字段写进内核。
+2. 布局优先普通代码写法（按场景页面直接写）。
+3. 模块能力可按 `layoutSchema.modules` 迁移区域或关闭。
+4. 暗黑模式必须依赖主题 token，不允许孤岛硬编码颜色。
+5. 每个功能改动必须同步更新调用链与文档（见“文档更新规范”）。

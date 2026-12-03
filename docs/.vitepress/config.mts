@@ -18,6 +18,10 @@ export default defineConfig({
         items: [
           { text: '介绍', link: '/' },
           { text: '快速开始', link: '/usage/getting-started' },
+          { text: '产物包接入', link: '/usage/release-artifacts' },
+          { text: '独立发布与外部文档接入', link: '/usage/standalone-integration' },
+          { text: '导出/复制四链路矩阵', link: '/usage/export-copy-matrix' },
+          { text: '表格交互重写计划', link: '/developer/table-interaction-rewrite' },
           { text: '核心配置', link: '/usage/configuration' },
           { text: '操作栏配置', link: '/usage/operation-bars' },
           { text: '快捷键总览', link: '/usage/shortcuts' },
@@ -51,6 +55,7 @@ export default defineConfig({
             link: '/developer/execution-workflow-standard',
           },
           { text: '文档更新规范', link: '/developer/doc-update-policy' },
+          { text: 'auth-zero 知识库接入', link: '/integration/knowledge-base' },
         ],
       },
       {

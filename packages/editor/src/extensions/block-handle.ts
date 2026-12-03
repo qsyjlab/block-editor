@@ -1,6 +1,14 @@
 import { Extension } from '@tiptap/core'
 import { NodeSelection, Plugin, PluginKey, TextSelection, type Selection } from 'prosemirror-state'
-import { CellSelection, TableMap, cellAround } from 'prosemirror-tables'
+import {
+  CellSelection,
+  TableMap,
+  addColumnAfter,
+  addColumnBefore,
+  addRowAfter,
+  addRowBefore,
+  cellAround,
+} from 'prosemirror-tables'
 import { isCellSelection } from '../ui/menus/table-selection'
 import { EditorView } from 'prosemirror-view'
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom'
@@ -10,9 +18,12 @@ import {
   createBlockHandleActionGroups,
   createBlockHandleFeatureItems,
   createImageInsertHandleItem,
+  createTableWithTrailingParagraphJson,
   type BlockHandleFeatureItem,
 } from '../ui/features/block-features'
 import { resolveUILayerHost } from '../ui/layer-root'
+import { openTableInsertPicker } from '../ui/menus/table-insert-picker'
+import { scrollTableAfterInsertion } from './table-interaction/table-geometry'
 
 /** Simple throttle: fire at most once per `ms` milliseconds */
 function throttle<T extends (...args: any[]) => void>(fn: T, ms: number): T {
@@ -30,6 +41,8 @@ export interface BlockHandleOptions {
   width: number
   enabled: boolean
   i18n: BlockHandleI18n
+  /** 'next' 时由 TableInteraction 接管表格边缘/行列插入，旧 table chrome 关闭 */
+  tableChrome: 'legacy' | 'next'
 }
 
 declare module '@tiptap/core' {
@@ -68,6 +81,7 @@ export const BlockHandle = Extension.create<BlockHandleOptions>({
       width: 24,
       enabled: true,
       i18n: DEFAULT_BLOCK_HANDLE_I18N,
+      tableChrome: 'next' as const,
     }
   },
 
@@ -97,6 +111,7 @@ export const BlockHandle = Extension.create<BlockHandleOptions>({
             this.options.width,
             editor,
             this.options.i18n,
+            this.options.tableChrome,
           )
           if (editor) {
             editor.storage.blockHandleBridge = {
@@ -137,7 +152,6 @@ class BlockHandleView {
     index: number
   } | null = null
   private axisBarHoverPreview = false
-  private pendingAxisCellSelection: CellSelection | null = null
   private suppressEditorPointerUntil = 0
   private readonly columnRegionClass = 'be-table-column-region-selected'
   private readonly rowRegionClass = 'be-table-row-region-selected'
@@ -147,12 +161,19 @@ class BlockHandleView {
   private menuHideTimer: number | null = null
   private cleanupMenuAutoUpdate: (() => void) | null = null
   private scrollTarget: HTMLElement | Document = document
+  private resizeObserver: ResizeObserver | null = null
+  private modalObserver: MutationObserver | null = null
+  private lastContainerWidth = 0
+  private lastHoverPointer: { x: number; y: number } | null = null
+  private scrollRestoreTimer: number | null = null
   private i18n: BlockHandleI18n
   private draggingBlockPos: number | null = null
   private draggingBlockGroup: number[] | null = null
   private dropTargetPos: number | null = null
   private dropPlacement: 'before' | 'after' = 'before'
   private ignoreMenuClickUntil = 0
+  /** 表级 handle 的 mousedown 会抢走编辑器焦点，blur 清理要跳过这一小段 */
+  private tableHandlePointerDown = false
   private pointerDownAt = 0
   private pointerDownX = 0
   private pointerDownY = 0
@@ -178,7 +199,21 @@ class BlockHandleView {
   private hoveredTableDom: HTMLTableElement | null = null
   private lastTablePointer: { x: number; y: number } | null = null
 
-  constructor(editorView: EditorView, _width: number, editor: any, i18n: BlockHandleI18n) {
+  private getOverlayHost() {
+    return resolveUILayerHost('overlay', this.editorView.dom as HTMLElement)
+  }
+
+  private getDropdownHost() {
+    return resolveUILayerHost('dropdown', this.editorView.dom as HTMLElement)
+  }
+
+  constructor(
+    editorView: EditorView,
+    _width: number,
+    editor: any,
+    i18n: BlockHandleI18n,
+    private readonly tableChrome: 'legacy' | 'next' = 'next',
+  ) {
     this.editorView = editorView
     this.editor = editor
     this.i18n = i18n
@@ -197,7 +232,7 @@ class BlockHandleView {
     this.element.style.justifyContent = 'center'
     this.element.style.cursor = 'grab'
     this.element.style.transition =
-      'opacity 0.14s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, top 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), left 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.12s ease'
+      'opacity 0.14s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease'
     this.element.style.willChange = 'top, left, transform, opacity'
     this.element.style.zIndex = '240050'
     this.element.classList.add('be-block-handle-pill')
@@ -214,7 +249,7 @@ class BlockHandleView {
       pointerEvents: 'none',
       zIndex: '240030',
     })
-    document.body.appendChild(this.dropIndicator)
+    this.getOverlayHost().appendChild(this.dropIndicator)
 
     this.tableInsertButton = document.createElement('button')
     this.tableInsertButton.type = 'button'
@@ -227,17 +262,17 @@ class BlockHandleView {
       event.stopPropagation()
     })
     this.tableInsertButton.addEventListener('click', this.handleTableInsertClick)
-    document.body.appendChild(this.tableInsertButton)
+    this.getOverlayHost().appendChild(this.tableInsertButton)
 
     this.tableInsertIndicator = document.createElement('div')
     this.tableInsertIndicator.className = 'be-table-insert-indicator'
     this.tableInsertIndicator.style.display = 'none'
-    document.body.appendChild(this.tableInsertIndicator)
+    this.getOverlayHost().appendChild(this.tableInsertIndicator)
 
     this.tableInsertTooltip = document.createElement('div')
     this.tableInsertTooltip.className = 'be-table-insert-tooltip'
     this.tableInsertTooltip.style.display = 'none'
-    document.body.appendChild(this.tableInsertTooltip)
+    this.getOverlayHost().appendChild(this.tableInsertTooltip)
 
     this.tableColumnTriggerLayer = document.createElement('div')
     this.tableColumnTriggerLayer.className =
@@ -250,7 +285,7 @@ class BlockHandleView {
       true,
     )
     this.tableColumnTriggerLayer.addEventListener('click', this.handleTableTriggerClick, true)
-    document.body.appendChild(this.tableColumnTriggerLayer)
+    this.getOverlayHost().appendChild(this.tableColumnTriggerLayer)
 
     this.tableRowTriggerLayer = document.createElement('div')
     this.tableRowTriggerLayer.className = 'be-table-trigger-layer be-table-trigger-layer--rows'
@@ -258,19 +293,19 @@ class BlockHandleView {
     this.tableRowTriggerLayer.addEventListener('mousemove', this.handleTableTriggerMove)
     this.tableRowTriggerLayer.addEventListener('mousedown', this.handleTableTriggerMouseDown, true)
     this.tableRowTriggerLayer.addEventListener('click', this.handleTableTriggerClick, true)
-    document.body.appendChild(this.tableRowTriggerLayer)
+    this.getOverlayHost().appendChild(this.tableRowTriggerLayer)
 
     this.tableColumnAxisBar = document.createElement('div')
     this.tableColumnAxisBar.className = 'be-table-column-selection-bar'
     this.tableColumnAxisBar.style.display = 'none'
     this.tableColumnAxisBar.setAttribute('aria-hidden', 'true')
-    document.body.appendChild(this.tableColumnAxisBar)
+    this.getOverlayHost().appendChild(this.tableColumnAxisBar)
 
     this.tableRowAxisBar = document.createElement('div')
     this.tableRowAxisBar.className = 'be-table-row-selection-bar'
     this.tableRowAxisBar.style.display = 'none'
     this.tableRowAxisBar.setAttribute('aria-hidden', 'true')
-    document.body.appendChild(this.tableRowAxisBar)
+    this.getOverlayHost().appendChild(this.tableRowAxisBar)
 
     this.editor?.on?.('selectionUpdate', () => {
       if (this.isTableBlockSelected()) {
@@ -291,6 +326,7 @@ class BlockHandleView {
       this.syncTableChromeFromEditor()
     })
     this.editor?.on?.('blur', () => {
+      if (this.tableHandlePointerDown) return
       this.hoveredTableDom = null
       this.lastTablePointer = null
       this.hideTableBlockHandle()
@@ -330,7 +366,7 @@ class BlockHandleView {
     Object.assign(this.menu.style, {
       display: 'none',
       position: 'fixed',
-      zIndex: '240040',
+      zIndex: '240200',
       minWidth: '240px',
       pointerEvents: 'auto',
     })
@@ -401,6 +437,7 @@ class BlockHandleView {
     this.tableBlockHandleEl.addEventListener('mouseenter', () => this.cancelHide())
     this.tableBlockHandleEl.addEventListener('mousedown', (e) => {
       e.stopPropagation()
+      this.tableHandlePointerDown = true
       if (this.tableBlockHandlePos !== null) {
         this.currentBlockPos = this.tableBlockHandlePos
       }
@@ -413,6 +450,7 @@ class BlockHandleView {
     this.tableBlockHandleEl.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
+      this.tableHandlePointerDown = false
       if (Date.now() < this.ignoreMenuClickUntil) return
       if (this.pointerMaxDistance >= this.dragDistancePx) return
       if (this.tableBlockHandlePos !== null) {
@@ -421,6 +459,11 @@ class BlockHandleView {
         this.menuAnchorEl = this.tableBlockHandleEl
         this.toggleMenu()
       }
+    })
+    this.tableBlockHandleEl.addEventListener('mouseup', () => {
+      window.setTimeout(() => {
+        this.tableHandlePointerDown = false
+      }, 0)
     })
     this.tableBlockHandleEl.addEventListener('dragstart', this.handleDragStart)
     this.tableBlockHandleEl.addEventListener('dragend', this.handleDragEnd)
@@ -436,15 +479,122 @@ class BlockHandleView {
     document.addEventListener('mousemove', this.handlePointerTrackMove, true)
     document.addEventListener('mouseup', this.handlePointerTrackEnd, true)
     window.addEventListener('blur', this.handlePointerTrackEnd)
+    window.addEventListener('resize', this.handleViewportChange)
+    window.visualViewport?.addEventListener('resize', this.handleViewportChange)
 
-    this.scrollTarget = this.getScrollContainer() || document
-    if (this.scrollTarget === document) {
-      document.addEventListener('scroll', this.handleScroll, true)
-    } else {
-      ;(this.scrollTarget as HTMLElement).addEventListener('scroll', this.handleScroll, {
-        passive: true,
+    // document capture 能覆盖页面滚动、编辑器容器滚动和表格 wrapper 横向滚动
+    this.scrollTarget = document
+    document.addEventListener('scroll', this.handleScroll, true)
+
+    // 模态对话框（内置版本历史/链接弹窗、宿主 Element Plus 弹窗等）打开时，
+    // 编辑器 handle 不能压在弹窗上；观察弹窗节点与焦点变化立即隐藏。
+    this.modalObserver = new MutationObserver(() => {
+      if (this.hasOpenModal()) this.hideForModal()
+    })
+    this.modalObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'aria-hidden', 'aria-modal', 'open'],
+    })
+    document.addEventListener('focusin', this.handleFocusIn, true)
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.lastContainerWidth = this.editorView.dom.getBoundingClientRect().width
+      this.resizeObserver = new ResizeObserver((entries) => {
+        const width = entries[0]?.contentRect.width ?? 0
+        if (Math.abs(width - this.lastContainerWidth) < 1) return
+        this.lastContainerWidth = width
+        this.handleLayoutChange()
       })
+      // 编辑器 DOM 可能还没被 renderer 挂到文档里，但 observe 本身可以稍后生效
+      this.resizeObserver.observe(this.editorView.dom)
     }
+
+    document.addEventListener('load', this.handleResourceLoad, true)
+    document.fonts?.addEventListener?.('loadingdone', this.handleResourceLoad)
+  }
+
+  private isVisibleElement(element: HTMLElement): boolean {
+    const style = window.getComputedStyle(element)
+    return (
+      style.display !== 'none' &&
+      style.visibility !== 'hidden' &&
+      Number(style.opacity || 1) > 0 &&
+      element.getClientRects().length > 0
+    )
+  }
+
+  private hasOpenModal(): boolean {
+    const selectors = [
+      '.be-dialog-overlay',
+      '.be-image-preview-overlay',
+      '.el-overlay',
+      '.el-message-box',
+      '[aria-modal="true"]',
+      'dialog[open]',
+    ].join(',')
+    return Array.from(document.querySelectorAll<HTMLElement>(selectors)).some((element) => {
+      if (this.element.contains(element) || this.menu.contains(element)) return false
+      return this.isVisibleElement(element)
+    })
+  }
+
+  private hideForModal() {
+    const mainHidden = this.element.style.display === 'none'
+    const menuHidden = this.menu.style.display === 'none'
+    const tableHidden = this.tableBlockHandleEl.style.display === 'none'
+    // Observer 监听 style 变化；全部已隐藏时直接返回，避免 hide -> mutation -> hide 自激。
+    if (mainHidden && menuHidden && tableHidden) return
+    this.hideMenu()
+    this.hideHandleImmediately()
+    this.hideTableBlockHandle()
+    this.hideTableInsertAffordance()
+    this.hideTableChromeLayers()
+  }
+
+  handleFocusIn = (event: FocusEvent) => {
+    const target = event.target as HTMLElement | null
+    if (!target?.closest) return
+    if (
+      target.closest(
+        '.be-dialog-overlay, .be-image-preview-overlay, .el-overlay, .el-message-box, [aria-modal="true"], dialog[open]',
+      )
+    ) {
+      this.hideForModal()
+    }
+  }
+
+  /** 图片/字体等异步资源完成会改变布局，固定定位的 handle 需要重新锚定 */
+  handleResourceLoad = (event: Event) => {
+    const target = event.target as HTMLElement | null
+    if (target && target.tagName !== 'IMG' && event.type !== 'loadingdone') return
+    this.handleLayoutChange()
+  }
+
+  /** 滚动/缩放/容器宽度变化后，固定定位的 handle 必须隐藏或重算，避免视觉漂移。 */
+  private handleLayoutChange() {
+    const wasMainVisible = this.element.style.display !== 'none'
+    this.hideMenu()
+    this.hideHandleImmediately()
+    this.hideTableInsertAffordance()
+    const tablePos = this.tableBlockHandlePos
+    const table = this.hoveredTableDom
+    this.hideTableBlockHandle()
+    if (this.isTableBlockSelected()) {
+      this.showTableBlockHandleFromSelection()
+      return
+    }
+    if (table && tablePos !== null) {
+      this.showTableNodeHandle(tablePos, table)
+    }
+    if (wasMainVisible) {
+      window.requestAnimationFrame(() => this.restoreHandleAtPointer())
+    }
+  }
+
+  handleViewportChange = () => {
+    this.handleLayoutChange()
   }
 
   private getEditorContainer(): HTMLElement | null {
@@ -456,12 +606,13 @@ class BlockHandleView {
   }
 
   private ensureMenuHost() {
-    if (this.menu.parentElement !== document.body) {
-      document.body.appendChild(this.menu)
+    const host = this.getDropdownHost()
+    if (this.menu.parentElement !== host) {
+      host.appendChild(this.menu)
     }
     Object.assign(this.menu.style, {
       position: 'fixed',
-      zIndex: '240080',
+      zIndex: '240200',
       pointerEvents: 'auto',
     })
   }
@@ -504,25 +655,9 @@ class BlockHandleView {
   }
 
   private isEnabled() {
-    return this.editor?.storage?.blockHandle?.enabled !== false
-  }
-
-  private getScrollContainer(): HTMLElement | null {
-    const dom = this.editorView.dom as HTMLElement
-    return (
-      (dom.closest('[data-be-scroll-container="true"]') as HTMLElement | null) ||
-      (dom.closest('.editor-scroll-area') as HTMLElement | null)
-    )
-  }
-
-  private isCurrentBlockType(typeName: string) {
-    if (this.currentBlockPos === null) return false
-    const { doc } = this.editorView.state
-    const resolved = doc.resolve(this.currentBlockPos)
-    for (let depth = resolved.depth; depth >= 0; depth -= 1) {
-      if (resolved.node(depth).type.name === typeName) return true
-    }
-    return false
+    if (this.editor?.storage?.blockHandle?.enabled === false) return false
+    // 只读态不展示任何块操作入口（handle/表格热区/插入控件）
+    return Boolean(this.editorView?.editable)
   }
 
   private isDragActivationReady() {
@@ -537,19 +672,6 @@ class BlockHandleView {
     const types = event.dataTransfer?.types
     if (!types) return false
     return Array.from(types).includes('application/x-be-block-drag')
-  }
-
-  private isCurrentHeading(level: number) {
-    if (this.currentBlockPos === null) return false
-    const { doc } = this.editorView.state
-    const node = doc.nodeAt(this.currentBlockPos)
-    if (node?.type.name === 'heading' && node.attrs?.level === level) return true
-    const resolved = doc.resolve(this.currentBlockPos)
-    for (let depth = resolved.depth; depth >= 0; depth -= 1) {
-      const depthNode = resolved.node(depth)
-      if (depthNode.type.name === 'heading' && depthNode.attrs?.level === level) return true
-    }
-    return false
   }
 
   private isEmptyParagraphNode(node?: any) {
@@ -609,6 +731,15 @@ class BlockHandleView {
           i18nInput: { blockHandle: this.i18n },
           runCommand: (name, attrs) => this.runCommand(name, attrs),
           replaceCurrentBlockWith: (content) => this.replaceCurrentBlockWith(content),
+          onInsertTable: () =>
+            openTableInsertPicker(this.editor, {
+              title: this.i18n.insertTable,
+              onSelect: (rows, cols) => {
+                this.replaceCurrentBlockWith(createTableWithTrailingParagraphJson(rows, cols))
+                scrollTableAfterInsertion(this.editorView, this.editor.state)
+                return true
+              },
+            }),
         },
         ['table', 'callout'],
       ),
@@ -695,14 +826,162 @@ class BlockHandleView {
     this.selectCurrentTableNode()
   }
 
+  private getCurrentTableNode() {
+    if (this.currentBlockPos === null) return null
+    const node = this.editorView.state.doc.nodeAt(this.currentBlockPos)
+    return node?.type.name === 'table' ? node : null
+  }
+
+  private setTableIndent(nextIndent: number) {
+    if (this.currentBlockPos === null) return
+    const node = this.getCurrentTableNode()
+    if (!node) return
+    const indent = Math.max(0, Math.min(4, nextIndent))
+    const tr = this.editorView.state.tr.setNodeMarkup(this.currentBlockPos, undefined, {
+      ...node.attrs,
+      indent,
+    })
+    this.editorView.dispatch(tr)
+  }
+
+  private getTableClipboardPayload(): { html: string; text: string } | null {
+    if (this.currentBlockPos === null) return null
+    const node = this.getCurrentTableNode()
+    if (!node) return null
+    const dom = this.getTableDomFromDocPos(this.currentBlockPos)
+    return {
+      html: dom?.outerHTML || '',
+      text: node.textContent || '',
+    }
+  }
+
+  private async writeClipboard(html: string, text: string) {
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const item = new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        })
+        await navigator.clipboard.write([item])
+        return true
+      }
+    } catch {
+      // fall through
+    }
+    try {
+      await navigator.clipboard?.writeText(text)
+      return true
+    } catch {
+      // fall through to legacy copy
+    }
+    try {
+      const textarea = document.createElement('textarea')
+      textarea.value = text
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      const ok = document.execCommand('copy')
+      textarea.remove()
+      return ok
+    } catch {
+      return false
+    }
+  }
+
+  private async copyTableBlock() {
+    const payload = this.getTableClipboardPayload()
+    if (!payload) return
+    await this.writeClipboard(payload.html, payload.text)
+  }
+
+  private async cutTableBlock() {
+    const payload = this.getTableClipboardPayload()
+    if (!payload) return
+    const copied = await this.writeClipboard(payload.html, payload.text)
+    if (!copied) return
+    this.deleteBlock()
+  }
+
+  private emitBlockAction(action: 'sync' | 'share' | 'saveAsTemplate') {
+    if (this.currentBlockPos === null) return false
+    const node =
+      this.getCurrentTableNode() || this.editorView.state.doc.nodeAt(this.currentBlockPos)
+    if (!node) return false
+    const core = (this.editor as unknown as { __core?: { events?: { emit?: Function } } })?.__core
+    if (!core?.events?.emit) return false
+    core.events.emit('blockAction', {
+      action,
+      blockId: typeof node.attrs?.blockId === 'string' ? node.attrs.blockId : undefined,
+      node: node.toJSON(),
+      editor: this.editor,
+    })
+    return true
+  }
+
+  private async syncTableBlock() {
+    if (this.emitBlockAction('sync')) return
+    this.copyBlockLink()
+  }
+
+  private async shareTableBlock() {
+    const node = this.getCurrentTableNode()
+    const title = node?.textContent?.trim().slice(0, 60) || '表格'
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, url: window.location.href })
+        return
+      }
+    } catch {
+      // fall through to link copy
+    }
+    this.copyBlockLink()
+  }
+
+  private async saveTableAsTemplate() {
+    if (this.emitBlockAction('saveAsTemplate')) return
+    const node = this.getCurrentTableNode()
+    if (!node) return
+    try {
+      await navigator.clipboard?.writeText(JSON.stringify(node.toJSON(), null, 2))
+    } catch {
+      // ignore clipboard denial
+    }
+  }
+
   private getTableActionGroups(): BlockHandleMenuItem[][] {
     return [
       [
         {
-          id: 'duplicateBlock',
+          id: 'tableSyncBlock',
+          label: this.i18n.tableSyncBlock,
+          icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 1-15 6.7L3 15"/><path d="M3 12a9 9 0 0 1 15-6.7L21 9"/><path d="M3 21v-6h6M21 3v6h-6"/></svg>',
+          action: () => void this.syncTableBlock(),
+        },
+        {
+          id: 'tableIndent',
+          label: this.i18n.tableIndent,
+          icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 19h18M9 9l3 3-3 3"/></svg>',
+          action: () => {
+            const node = this.getCurrentTableNode()
+            const current = Number(node?.attrs?.indent || 0)
+            this.setTableIndent(current >= 4 ? 0 : current + 1)
+          },
+        },
+      ],
+      [
+        {
+          id: 'cutBlock',
+          label: this.i18n.cutBlock,
+          icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>',
+          action: () => void this.cutTableBlock(),
+        },
+        {
+          id: 'copyBlock',
           label: this.i18n.duplicateBlock,
           icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>',
-          action: () => this.duplicateBlock(),
+          action: () => void this.copyTableBlock(),
         },
         {
           id: 'deleteBlock',
@@ -710,6 +989,20 @@ class BlockHandleView {
           icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
           action: () => this.deleteBlock(),
           danger: true,
+        },
+      ],
+      [
+        {
+          id: 'tableShare',
+          label: this.i18n.tableShare,
+          icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>',
+          action: () => void this.shareTableBlock(),
+        },
+        {
+          id: 'tableSaveAsTemplate',
+          label: this.i18n.tableSaveAsTemplate,
+          icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>',
+          action: () => void this.saveTableAsTemplate(),
         },
         {
           id: 'copyBlockLink',
@@ -857,9 +1150,7 @@ class BlockHandleView {
     const node = state.doc.nodeAt(this.currentBlockPos)
     if (!node || node.type.name !== 'table') return
     const selection = NodeSelection.create(state.doc, this.currentBlockPos)
-    this.editorView.dispatch(
-      state.tr.setSelection(selection).scrollIntoView().setMeta('preventScroll', true),
-    )
+    this.editorView.dispatch(state.tr.setSelection(selection).setMeta('preventScroll', true))
     this.hideHandleImmediately()
     this.editor.commands.setInteractionMode('block-selection')
     const tableDom = this.getTableDomFromDocPos(this.currentBlockPos)
@@ -1002,10 +1293,9 @@ class BlockHandleView {
       return
     }
 
-    const container = this.getEditorContainer()
-
-    if (this.element.parentNode !== document.body) {
-      document.body.appendChild(this.element)
+    const overlayHost = this.getOverlayHost()
+    if (this.element.parentNode !== overlayHost) {
+      overlayHost.appendChild(this.element)
     }
   }
 
@@ -1078,22 +1368,58 @@ class BlockHandleView {
     }
   }
 
-  handleScroll = () => {
+  handleScroll = (event?: Event) => {
+    const scrollTarget = event?.target as HTMLElement | null
+    if (
+      scrollTarget &&
+      (this.menu.contains(scrollTarget) ||
+        this.tableBlockHandleEl.contains(scrollTarget) ||
+        this.element.contains(scrollTarget) ||
+        scrollTarget.closest?.('.toolbar-dropdown-menu, .color-picker-dropdown'))
+    ) {
+      // 下拉菜单/弹层内部滚动不应当触发编辑器 handle 的隐藏与重锚
+      return
+    }
     if (this.menu.style.display !== 'none') {
       this.hideMenu()
     }
+    // 主 handle 是 fixed 定位，滚动过程中先隐藏，滚动停止后按最后的指针位置重锚
+    const wasMainVisible = this.element.style.display !== 'none'
+    this.hideHandleImmediately()
     this.ensureTableChromeForActiveTable()
+    if (this.isTableBlockSelected()) {
+      this.showTableBlockHandleFromSelection()
+      return
+    }
     const table = this.hoveredTableDom
     if (table && this.tableBlockHandlePos !== null) {
       this.showTableNodeHandle(this.tableBlockHandlePos, table)
     }
+    if (!wasMainVisible) return
+    if (this.scrollRestoreTimer !== null) window.clearTimeout(this.scrollRestoreTimer)
+    this.scrollRestoreTimer = window.setTimeout(() => {
+      this.scrollRestoreTimer = null
+      this.restoreHandleAtPointer()
+    }, 120)
+  }
+
+  private restoreHandleAtPointer() {
+    if (!this.lastHoverPointer) return
+    const { x, y } = this.lastHoverPointer
+    const target = document.elementFromPoint(x, y) as HTMLElement | null
+    if (!target) return
+    const editorDom = this.editorView.dom as HTMLElement
+    if (!editorDom.contains(target) && target !== editorDom) return
+    target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }))
   }
 
   scheduleHide() {
     this.hideTimer = setTimeout(() => {
       if (this.menu.style.display === 'none') {
         this.element.style.opacity = '0'
-        this.element.style.pointerEvents = 'none'
+        // Keep pointer-events enabled so the handle can detect mouse re-entry
+        // and cancel the hide via mouseenter. Without this, a hidden handle
+        // becomes a dead zone that the mouse can never re-enter to show it again.
       }
     }, 200)
   }
@@ -1405,6 +1731,14 @@ class BlockHandleView {
       this.hideTableChromeLayers()
       return
     }
+    if (this.tableChrome === 'next') {
+      // 新表格交互层接管边缘/行列插入，旧 trigger layers 保持关闭
+      this.tableColumnTriggerLayer.style.display = 'none'
+      this.tableRowTriggerLayer.style.display = 'none'
+      this.tableColumnTriggerLayer.classList.remove('is-table-chrome-active', 'is-insert-chrome-priority')
+      this.tableRowTriggerLayer.classList.remove('is-table-chrome-active', 'is-insert-chrome-priority')
+      return
+    }
     this.showTableTriggerLayers(table)
   }
 
@@ -1445,6 +1779,12 @@ class BlockHandleView {
       this.showTableNodeHandle(tablePos, activeTable)
     } else {
       this.hideTableBlockHandle()
+    }
+
+    if (this.tableChrome === 'next') {
+      // 新表格交互用左侧行/列选择条，不再显示每个单元格的 block handle
+      this.hideHandleImmediately()
+      return
     }
 
     const selection = this.editorView.state.selection
@@ -1595,44 +1935,48 @@ class BlockHandleView {
     clientY: number,
     target: HTMLElement | null,
   ): HTMLTableCellElement | null {
-    const hovered = this.resolveHoveredTableCell(table, clientX, clientY, target)
-    if (!hovered) return null
-
-    const selectionCell = this.getTableCellFromSelection()
-    if (!selectionCell || selectionCell === hovered) return hovered
-
-    const hoveredRect = hovered.getBoundingClientRect()
-    const selectionRect = selectionCell.getBoundingClientRect()
-    const vHovered =
-      clientY < hoveredRect.top
-        ? hoveredRect.top - clientY
-        : clientY > hoveredRect.bottom
-          ? clientY - hoveredRect.bottom
-          : 0
-    const vSelection =
-      clientY < selectionRect.top
-        ? selectionRect.top - clientY
-        : clientY > selectionRect.bottom
-          ? clientY - selectionRect.bottom
-          : 0
-
-    return vSelection <= vHovered + 4 ? selectionCell : hovered
+    return this.resolveHoveredTableCell(table, clientX, clientY, target)
   }
 
-  private getVisualBlockForTableCell(cell: HTMLTableCellElement) {
-    const blockEl = cell.querySelector(
-      'p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol',
-    ) as HTMLElement | null
-    if (blockEl) {
+  private getVisualBlockForTableCell(cell: HTMLTableCellElement, clientY?: number) {
+    const blockEls = Array.from(
+      cell.querySelectorAll('p, h1, h2, h3, h4, h5, h6, blockquote, pre, ul, ol'),
+    ) as HTMLElement[]
+    const candidates: Array<{
+      pos: number
+      node: any
+      rect: DOMRect
+      score: number
+    }> = []
+
+    for (const blockEl of blockEls) {
       try {
         const pos = this.editorView.posAtDOM(blockEl, 0)
         const node = this.editorView.state.doc.nodeAt(pos)
         if (node && !this.isTableStructureNode(node)) {
-          return { pos, node }
+          const rect = blockEl.getBoundingClientRect()
+          const centerY = rect.top + rect.height / 2
+          const distance =
+            typeof clientY === 'number'
+              ? clientY < rect.top
+                ? rect.top - clientY
+                : clientY > rect.bottom
+                  ? clientY - rect.bottom
+                  : 0
+              : candidates.length
+          const score =
+            distance * 10 + (typeof clientY === 'number' ? Math.abs(centerY - clientY) : 0)
+          candidates.push({ pos, node, rect, score })
         }
       } catch {
-        // fall through
+        // Ignore invalid DOM mappings and continue looking for a usable block.
       }
+    }
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => a.score - b.score)
+      const { pos, node } = candidates[0]!
+      return { pos, node }
     }
 
     try {
@@ -1657,7 +2001,7 @@ class BlockHandleView {
   ) {
     const visual =
       this.resolveVisualBlockInHoveredCell(cell, clientX, clientY, target) ||
-      this.getVisualBlockForTableCell(cell)
+      this.getVisualBlockForTableCell(cell, clientY)
     if (!visual?.node || this.isTableStructureNode(visual.node)) {
       this.hideHandleImmediately()
       return
@@ -1673,7 +2017,7 @@ class BlockHandleView {
     clientY: number,
     target: HTMLElement | null,
   ) {
-    const fromCell = this.getVisualBlockForTableCell(cell)
+    const fromCell = this.getVisualBlockForTableCell(cell, clientY)
     if (fromCell?.node) return fromCell
 
     const pos = this.editorView.posAtCoords({ left: clientX, top: clientY })
@@ -1695,6 +2039,13 @@ class BlockHandleView {
   }
 
   private updateTableInsertAffordance(event: MouseEvent, target: HTMLElement | null) {
+    if (this.tableChrome === 'next') {
+      this.hideActiveTableInsertAffordance()
+      this.tableInsertButton.style.display = 'none'
+      this.tableInsertIndicator.style.display = 'none'
+      this.tableInsertTooltip.style.display = 'none'
+      return
+    }
     if (!this.editorView.hasFocus() && !this.hoveredTableDom) {
       this.hideTableChromeLayers()
       this.hideActiveTableInsertAffordance()
@@ -1725,9 +2076,19 @@ class BlockHandleView {
 
     const axisZone = target?.closest('.be-table-axis-zone') as HTMLElement | null
     if (axisZone) {
+      // 轴热区覆盖了边界附近区域；再按坐标判断一次，靠近网格线时优先露出插入点，
+      // 否则用户必须精准命中 6px 圆点才能插入行列。
+      const nearBoundary =
+        axisZone.dataset.axis === 'row'
+          ? this.getRowInsertTrigger(table, event.clientY, event.clientX)
+          : this.getColumnInsertTrigger(table, event.clientX, event.clientY)
+      if (nearBoundary) {
+        this.clearAxisHoverHighlight()
+        this.showTableInsertAffordance(nearBoundary)
+        return
+      }
       this.hideActiveTableInsertAffordance()
       this.highlightTableAxisTarget(
-        table,
         axisZone.dataset.axis === 'row' ? 'row' : 'column',
         Number(axisZone.dataset.index || 0),
       )
@@ -1952,6 +2313,33 @@ class BlockHandleView {
     return found
   }
 
+  /** 表级 handle 位于表格左上角外侧，指针移向它时会暂时离开表格命中区 */
+  private isPointerNearVisibleInsertControl(clientX: number, clientY: number) {
+    if (this.tableInsertButton.style.display === 'none') return false
+    const rect = this.tableInsertButton.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    const pad = 14
+    return (
+      clientX >= rect.left - pad &&
+      clientX <= rect.right + pad &&
+      clientY >= rect.top - pad &&
+      clientY <= rect.bottom + pad
+    )
+  }
+
+  private isPointerNearVisibleTableHandle(clientX: number, clientY: number) {
+    if (this.tableBlockHandleEl.style.display === 'none') return false
+    const rect = this.tableBlockHandleEl.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    const pad = 14
+    return (
+      clientX >= rect.left - pad &&
+      clientX <= rect.right + pad &&
+      clientY >= rect.top - pad &&
+      clientY <= rect.bottom + pad
+    )
+  }
+
   private isTableBlockHandleVisibleFor(table?: HTMLTableElement | null) {
     if (this.tableBlockHandleEl.style.display === 'none' || this.tableBlockHandlePos === null) {
       return false
@@ -1964,7 +2352,6 @@ class BlockHandleView {
    * 表级 handle：右下角贴近表格左上角（仅 4px 间距，不再外推到 14px gutter 外）。
    */
   private getTableBlockHandleAnchor(
-    tablePos: number,
     tableEl: HTMLTableElement,
     handleWidth: number,
     handleHeight: number,
@@ -2010,19 +2397,6 @@ class BlockHandleView {
     return Math.round(Math.max(outerMin, Math.min(left, maxLeft)))
   }
 
-  /** 左侧行 gutter 内按 X/Y 命中对应列的单元格。 */
-  private pickTableCellInRowByPointer(
-    row: HTMLTableRowElement,
-    clientX: number,
-    clientY: number,
-  ): HTMLTableCellElement | null {
-    const table = row.closest('table')
-    if (!(table instanceof HTMLTableElement)) return null
-    const picked = this.pickTableCellInTableByPointer(table, clientX, clientY)
-    if (!picked || picked.parentElement !== row) return null
-    return picked
-  }
-
   private shouldDeferCellHandleToHover() {
     if (this.tableInsertIntent) return true
     if (!this.hoveredTableDom || !this.lastTablePointer) return false
@@ -2051,8 +2425,9 @@ class BlockHandleView {
 
     this.tableBlockHandlePos = tablePos
     this.update()
-    if (this.tableBlockHandleEl.parentNode !== document.body) {
-      document.body.appendChild(this.tableBlockHandleEl)
+    const overlayHost = this.getOverlayHost()
+    if (this.tableBlockHandleEl.parentNode !== overlayHost) {
+      overlayHost.appendChild(this.tableBlockHandleEl)
     }
     this.updateHandleTypeVisual(node, this.tableBlockHandleEl)
     this.tableBlockHandleEl.style.display = 'flex'
@@ -2063,7 +2438,7 @@ class BlockHandleView {
     const measured = this.tableBlockHandleEl.getBoundingClientRect()
     const handleWidth = Math.ceil(measured.width) || this.tableBlockHandleEl.offsetWidth || 48
     const handleHeight = Math.ceil(measured.height) || this.tableBlockHandleEl.offsetHeight || 28
-    const anchor = this.getTableBlockHandleAnchor(tablePos, tableEl, handleWidth, handleHeight)
+    const anchor = this.getTableBlockHandleAnchor(tableEl, handleWidth, handleHeight)
 
     this.tableBlockHandleEl.style.top = `${anchor.top}px`
     this.tableBlockHandleEl.style.left = `${anchor.left}px`
@@ -2220,7 +2595,6 @@ class BlockHandleView {
     }
     this.axisChromeTable = null
     this.activeAxisSelection = null
-    this.pendingAxisCellSelection = null
   }
 
   private syncAxisSelectionChromeFromEditor() {
@@ -2472,7 +2846,7 @@ class BlockHandleView {
     this.clearTableInsertHighlight()
   }
 
-  private highlightTableAxisTarget(table: HTMLTableElement, axis: 'row' | 'column', index: number) {
+  private highlightTableAxisTarget(axis: 'row' | 'column', index: number) {
     this.clearAxisHoverHighlight()
     const layer = axis === 'column' ? this.tableColumnTriggerLayer : this.tableRowTriggerLayer
     const zone = layer.querySelector(
@@ -2527,14 +2901,8 @@ class BlockHandleView {
   }
 
   /** 热区列/行选：CellSelection + 列蒙层；隐藏单元格行内 handle。 */
-  private commitAxisCellSelection(
-    table: HTMLTableElement,
-    axis: 'row' | 'column',
-    index: number,
-    selection: CellSelection,
-  ) {
+  private commitAxisCellSelection(table: HTMLTableElement, axis: 'row' | 'column', index: number) {
     this.activeAxisSelection = { table, axis, index }
-    this.pendingAxisCellSelection = selection
     this.applyAxisSelectionChrome(table, axis, index)
     this.hideHandleImmediately()
     this.hideMenu()
@@ -2597,7 +2965,11 @@ class BlockHandleView {
 
   private resolveCellAnchorPos(tableStart: number, _tableNode: any, cellOffset: number) {
     const doc = this.editorView.state.doc
-    const candidates = [tableStart + cellOffset + 1, tableStart + cellOffset + 2, tableStart + cellOffset]
+    const candidates = [
+      tableStart + cellOffset + 1,
+      tableStart + cellOffset + 2,
+      tableStart + cellOffset,
+    ]
     for (const probe of candidates) {
       if (probe < 0 || probe > doc.content.size) continue
       const $cell = cellAround(doc.resolve(probe))
@@ -2682,15 +3054,29 @@ class BlockHandleView {
 
     const applied = this.editorView.state.selection
     if (isCellSelection(applied)) {
-      this.commitAxisCellSelection(table, axis, resolvedIndex, applied as CellSelection)
+      this.commitAxisCellSelection(table, axis, resolvedIndex)
     } else {
-      this.commitAxisCellSelection(table, axis, resolvedIndex, selection)
+      this.commitAxisCellSelection(table, axis, resolvedIndex)
     }
   }
 
   private showTableTriggerLayers(table: HTMLTableElement) {
     const rect = table.getBoundingClientRect()
     const firstRow = table.rows[0]
+    const cellRectKey = firstRow
+      ? Array.from(firstRow.cells)
+          .map((cell) => {
+            const cellRect = cell.getBoundingClientRect()
+            return `${Math.round(cellRect.left)}:${Math.round(cellRect.width)}`
+          })
+          .join('|')
+      : ''
+    const rowRectKey = Array.from(table.rows)
+      .map((row) => {
+        const rowRect = row.getBoundingClientRect()
+        return `${Math.round(rowRect.top)}:${Math.round(rowRect.height)}`
+      })
+      .join('|')
     const rectKey = [
       Math.round(rect.left),
       Math.round(rect.top),
@@ -2698,6 +3084,8 @@ class BlockHandleView {
       Math.round(rect.height),
       table.rows.length,
       firstRow?.cells.length || 0,
+      cellRectKey,
+      rowRectKey,
     ].join(':')
     const shouldRender = this.activeTriggerTable !== table || this.activeTriggerRectKey !== rectKey
 
@@ -2731,12 +3119,10 @@ class BlockHandleView {
 
   private appendColumnInsertDot(
     layer: HTMLElement,
-    table: HTMLTableElement,
     tableRect: DOMRect,
     lineX: number,
     placement: 'before' | 'after',
     index: number,
-    cell: HTMLElement,
   ) {
     const dot = document.createElement('span')
     dot.className = 'be-table-insert-dot be-table-insert-dot--column'
@@ -2756,12 +3142,10 @@ class BlockHandleView {
 
   private appendRowInsertDot(
     layer: HTMLElement,
-    table: HTMLTableElement,
     tableRect: DOMRect,
     lineY: number,
     placement: 'before' | 'after',
     index: number,
-    row: HTMLTableRowElement,
   ) {
     const dot = document.createElement('span')
     dot.className = 'be-table-insert-dot be-table-insert-dot--row'
@@ -2790,7 +3174,6 @@ class BlockHandleView {
     | null {
     const axis = dot.dataset.axis === 'row' ? 'row' : 'column'
     const placement = dot.dataset.placement === 'after' ? 'after' : 'before'
-    const index = Number(dot.dataset.index || 0)
     const tableRect = table.getBoundingClientRect()
 
     const mapIndex = Number(dot.dataset.index || 0)
@@ -2839,7 +3222,7 @@ class BlockHandleView {
       const zone = document.createElement('span')
       zone.className = 'be-table-axis-zone be-table-axis-zone--column'
       zone.dataset.axis = 'column'
-      zone.dataset.index = String(mapIndex ?? cell.cellIndex)
+      zone.dataset.index = String(mapIndex ?? (cell as HTMLTableCellElement).cellIndex)
       Object.assign(zone.style, {
         left: `${rect.left - tableRect.left}px`,
         width: `${rect.width}px`,
@@ -2855,12 +3238,10 @@ class BlockHandleView {
         seenBoundaryX.add(leadingX)
         this.appendColumnInsertDot(
           this.tableColumnTriggerLayer,
-          table,
           tableRect,
           firstRect.left,
           'before',
           0,
-          firstCell,
         )
       }
     }
@@ -2871,15 +3252,15 @@ class BlockHandleView {
       const lineX = Math.round(rect.right)
       if (seenBoundaryX.has(lineX)) return
       seenBoundaryX.add(lineX)
-      const mapIndex = this.getMapIndexForDomCell(table, cell as HTMLTableCellElement) ?? cell.cellIndex
+      const mapIndex =
+        this.getMapIndexForDomCell(table, cell as HTMLTableCellElement) ??
+        (cell as HTMLTableCellElement).cellIndex
       this.appendColumnInsertDot(
         this.tableColumnTriggerLayer,
-        table,
         tableRect,
         rect.right,
         'after',
         mapIndex,
-        cell as HTMLElement,
       )
     })
   }
@@ -2910,15 +3291,7 @@ class BlockHandleView {
       const leadingY = Math.round(firstRect.top)
       if (!seenBoundaryY.has(leadingY)) {
         seenBoundaryY.add(leadingY)
-        this.appendRowInsertDot(
-          this.tableRowTriggerLayer,
-          table,
-          tableRect,
-          firstRect.top,
-          'before',
-          0,
-          firstRow,
-        )
+        this.appendRowInsertDot(this.tableRowTriggerLayer, tableRect, firstRect.top, 'before', 0)
       }
     }
 
@@ -2928,42 +3301,8 @@ class BlockHandleView {
       if (seenBoundaryY.has(lineY)) return
       seenBoundaryY.add(lineY)
       const mapIndex = this.getMapRowIndexForDomRow(table, row) ?? row.rowIndex
-      this.appendRowInsertDot(
-        this.tableRowTriggerLayer,
-        table,
-        tableRect,
-        rect.bottom,
-        'after',
-        mapIndex,
-        row as HTMLTableRowElement,
-      )
+      this.appendRowInsertDot(this.tableRowTriggerLayer, tableRect, rect.bottom, 'after', mapIndex)
     })
-  }
-
-  private isPointerOverTableAxisChrome(clientX: number, clientY: number) {
-    if (this.tableColumnTriggerLayer.style.display !== 'none') {
-      const rect = this.tableColumnTriggerLayer.getBoundingClientRect()
-      if (
-        clientX >= rect.left &&
-        clientX <= rect.right &&
-        clientY >= rect.top &&
-        clientY <= rect.bottom
-      ) {
-        return true
-      }
-    }
-    if (this.tableRowTriggerLayer.style.display !== 'none') {
-      const rect = this.tableRowTriggerLayer.getBoundingClientRect()
-      if (
-        clientX >= rect.left &&
-        clientX <= rect.right &&
-        clientY >= rect.top &&
-        clientY <= rect.bottom
-      ) {
-        return true
-      }
-    }
-    return false
   }
 
   private getTableInsertTrigger(
@@ -2977,7 +3316,6 @@ class BlockHandleView {
       })
     | null {
     if (target?.closest('.be-table-axis-zone, .be-table-insert-dot')) return null
-    if (this.isPointerOverTableAxisChrome(event.clientX, event.clientY)) return null
 
     const pointTable = this.getTableFromPoint(event.clientX, event.clientY, target)
     if (!pointTable || pointTable !== focusedTable) return null
@@ -3014,22 +3352,13 @@ class BlockHandleView {
     const rect = table.getBoundingClientRect()
     const padX = this.tableCornerGutter + 24
     const padTop = this.tableCornerGutter + 2
-    const padBottom = 24
+    const padBottom = 4
     return (
       clientX >= rect.left - padX &&
       clientX <= rect.right + padX &&
       clientY >= rect.top - padTop &&
       clientY <= rect.bottom + padBottom
     )
-  }
-
-  private getTableLayoutRect(tablePos: number, tableEl: HTMLTableElement) {
-    const nodeDom = this.editorView.nodeDOM(tablePos) as HTMLElement | null
-    if (nodeDom instanceof HTMLElement) {
-      const rect = nodeDom.getBoundingClientRect()
-      if (rect.width > 0 && rect.height > 0) return rect
-    }
-    return tableEl.getBoundingClientRect()
   }
 
   private getTableFromPoint(
@@ -3190,10 +3519,45 @@ class BlockHandleView {
   }
 
   private resolveInsertAnchorCell(intent: TableInsertIntent): HTMLElement {
-    if (intent.kind === 'row') {
-      return (this.collectDomCellsInMapRow(intent.table, intent.mapIndex)[0] as HTMLElement | undefined) ?? intent.cell
+    // 以指针命中的单元格为锚点，不能取整行/整列第一格：
+    // 否则用户在右侧列点击“插入行”时，光标会跳到最左侧单元格。
+    return intent.cell
+  }
+
+  /**
+   * 在“指针所在行/列”插入，但保留用户原来的光标/选区。
+   * 旧实现先强行选中指针单元格再执行命令，光标会飞到首格，用户感知就是“光标乱飞”。
+   */
+  private dispatchTableInsertWithPreservedSelection(
+    intent: TableInsertIntent,
+    command: typeof addRowAfter,
+  ) {
+    const view = this.editorView
+    const state = view.state
+    const originalSelection = state.selection
+    const anchorCell = this.resolveInsertAnchorCell(intent)
+
+    let anchorPos: number
+    try {
+      anchorPos = view.posAtDOM(anchorCell, 0) + 1
+    } catch {
+      return false
     }
-    return (this.collectDomCellsInMapColumn(intent.table, intent.mapIndex)[0] as HTMLElement | undefined) ?? intent.cell
+    const $anchor = state.doc.resolve(Math.min(anchorPos, state.doc.content.size))
+    const anchorSelection = TextSelection.near($anchor)
+    const tempState = state.apply(state.tr.setSelection(anchorSelection))
+
+    let tableTr: any = null
+    const accepted = command(tempState, (tr: any) => {
+      tableTr = tr
+    })
+    if (!accepted || !tableTr) return false
+
+    const mapped = originalSelection.map(tableTr.doc, tableTr.mapping)
+    tableTr.setSelection(mapped)
+    view.dispatch(tableTr)
+    view.focus()
+    return true
   }
 
   private handleTableInsertClick = (event: MouseEvent) => {
@@ -3206,37 +3570,31 @@ class BlockHandleView {
     const command =
       intent.kind === 'column'
         ? intent.placement === 'before'
-          ? 'addColumnBefore'
-          : 'addColumnAfter'
+          ? addColumnBefore
+          : addColumnAfter
         : intent.placement === 'before'
-          ? 'addRowBefore'
-          : 'addRowAfter'
+          ? addRowBefore
+          : addRowAfter
 
-    // 整表块选中时插入行列：不把选区打进单元格，避免图2「强制锁定单格」
+    // 整表块选中时插入行列：不把选区打进单元格，避免强制锁定单格
     if (this.isTableBlockSelected()) {
       const chain = this.editor.chain().focus()
-      if (typeof chain[command] === 'function') {
-        chain[command]().run()
+      const commandName =
+        intent.kind === 'column'
+          ? intent.placement === 'before'
+            ? 'addColumnBefore'
+            : 'addColumnAfter'
+          : intent.placement === 'before'
+            ? 'addRowBefore'
+            : 'addRowAfter'
+      if (typeof chain[commandName] === 'function') {
+        chain[commandName]().run()
       }
       this.hideTableInsertAffordance()
       return
     }
 
-    const anchorCell = this.resolveInsertAnchorCell(intent)
-    const rect = anchorCell.getBoundingClientRect()
-    const pos = this.editorView.posAtCoords({
-      left: rect.left + rect.width / 2,
-      top: rect.top + rect.height / 2,
-    })
-    if (pos) {
-      const selection = TextSelection.near(this.editorView.state.doc.resolve(pos.pos))
-      this.editorView.dispatch(this.editorView.state.tr.setSelection(selection))
-    }
-
-    const chain = this.editor.chain().focus()
-    if (typeof chain[command] === 'function') {
-      chain[command]().run()
-    }
+    this.dispatchTableInsertWithPreservedSelection(intent, command)
     this.hideTableInsertAffordance()
   }
 
@@ -3377,9 +3735,16 @@ class BlockHandleView {
       return
     }
 
+    if (this.hasOpenModal()) {
+      this.hideForModal()
+      return
+    }
+
     if (!this.isEnabled()) {
       this.hideMenu()
-      this.element.style.display = 'none'
+      this.hideHandleImmediately()
+      this.hideTableBlockHandle()
+      this.hideTableInsertAffordance()
       return
     }
 
@@ -3388,11 +3753,38 @@ class BlockHandleView {
 
     if (this.menu.style.display !== 'none') return
 
+    const pointerTarget = event.target as Node | null
+    if (
+      pointerTarget &&
+      (this.menu.contains(pointerTarget) ||
+        this.tableBlockHandleEl.contains(pointerTarget) ||
+        this.element.contains(pointerTarget))
+    ) {
+      this.cancelHide()
+      return
+    }
+
+    if (this.isPointerNearVisibleTableHandle(event.clientX, event.clientY)) {
+      this.cancelHide()
+      this.hideHandleImmediately()
+      return
+    }
+
+    // 指针从 gutter 移向插入加号时，保持 affordance 存活；否则按钮会在点击前消失。
+    if (
+      (event.target as HTMLElement | null)?.closest?.('.be-table-insert-control') ||
+      this.isPointerNearVisibleInsertControl(event.clientX, event.clientY)
+    ) {
+      this.cancelHide()
+      return
+    }
+
     const parent = this.editorView.dom.parentNode as HTMLElement
     if (!parent) return
 
     const parentRect = parent.getBoundingClientRect()
     const { clientX, clientY } = event
+    this.lastHoverPointer = { x: clientX, y: clientY }
     const target = event.target as HTMLElement | null
 
     // Check if mouse is near the editor (including gutter)
@@ -3546,6 +3938,13 @@ class BlockHandleView {
     clientY: number,
     target: HTMLElement | null,
   ) {
+    // 图片是 atom 节点，posAtCoords 落在图片上时经常解析到后面的段落，
+    // 导致 handle 锚到下一个块。图片区域优先用 DOM 反查节点位置。
+    if (target?.closest('.be-image-figure')) {
+      const fromImage = this.getVisualBlockFromDomTarget(target)
+      if (fromImage?.node && fromImage.node.type.name === 'image') return fromImage
+    }
+
     const pointerCell =
       (target?.closest('td, th') as HTMLTableCellElement | null) ||
       this.getTableCellAtPoint(clientX, clientY)
@@ -3556,7 +3955,13 @@ class BlockHandleView {
       if (selVisual?.node) return selVisual
     }
 
-    const pos = this.editorView.posAtCoords({ left: clientX, top: clientY })
+    // When the pointer is in the left gutter (to the left of the text
+    // content), shift the x-coordinate into the text area so posAtCoords
+    // resolves the correct block based on the y-coordinate rather than
+    // nearest-text distance, which could resolve the wrong line.
+    const editorDomRect = (this.editorView.dom as HTMLElement).getBoundingClientRect()
+    const textX = Math.max(clientX, editorDomRect.left + 16)
+    const pos = this.editorView.posAtCoords({ left: textX, top: clientY })
     if (pos) {
       const resolvedPos = this.editorView.state.doc.resolve(pos.pos)
       const visual =
@@ -3621,7 +4026,6 @@ class BlockHandleView {
 
   private resolveCellBlockAlignElement(
     cell: HTMLTableCellElement,
-    pos: number,
     nodeDom: HTMLElement | null,
   ): HTMLElement | null {
     if (nodeDom instanceof HTMLElement && cell.contains(nodeDom)) {
@@ -3657,7 +4061,7 @@ class BlockHandleView {
       }
     }
 
-    const alignEl = this.resolveCellBlockAlignElement(cell, pos, nodeDom)
+    const alignEl = this.resolveCellBlockAlignElement(cell, nodeDom)
     if (alignEl) {
       const blockRect = alignEl.getBoundingClientRect()
       if (blockRect.height >= 2) {
@@ -3699,12 +4103,11 @@ class BlockHandleView {
 
     if (tableCell) {
       const cellRect = tableCell.getBoundingClientRect()
-      const isEmptyBlock = this.isEmptyParagraphNode(node)
-      let top = isEmptyBlock
-        ? cellRect.top + Math.max(2, (cellRect.height - handleHeight) / 2)
-        : this.getCellBlockVerticalCenter(tableCell, pos, handleHeight, cellRect, nodeDom)
+      let top = this.getCellBlockVerticalCenter(tableCell, pos, handleHeight, cellRect, nodeDom)
 
-      top = Math.round(Math.max(cellRect.top + 2, Math.min(top, cellRect.bottom - handleHeight - 2)))
+      top = Math.round(
+        Math.max(cellRect.top + 2, Math.min(top, cellRect.bottom - handleHeight - 2)),
+      )
 
       left = this.resolveTableCellHandleLeft(tableCell, handleWidth)
 
@@ -3717,12 +4120,7 @@ class BlockHandleView {
         this.isTableBlockHandleVisibleFor(table) &&
         this.tableBlockHandlePos !== null
       ) {
-        const blockAnchor = this.getTableBlockHandleAnchor(
-          this.tableBlockHandlePos,
-          table,
-          handleWidth,
-          handleHeight,
-        )
+        const blockAnchor = this.getTableBlockHandleAnchor(table, handleWidth, handleHeight)
         const handleBottom = top + handleHeight
         if (top < blockAnchor.bottom + 2 && handleBottom > blockAnchor.top) {
           top = Math.max(top, blockAnchor.bottom + this.tableCellHandleStackGap)
@@ -3921,7 +4319,7 @@ class BlockHandleView {
           left: `${x}px`,
           top: `${y}px`,
           position: 'fixed',
-          zIndex: '240080',
+          zIndex: '240200',
           pointerEvents: 'auto',
         })
       })
@@ -3990,7 +4388,7 @@ class BlockHandleView {
       ghost.style.height = '1px'
       ghost.style.opacity = '0'
       ghost.style.pointerEvents = 'none'
-      document.body.appendChild(ghost)
+      this.getOverlayHost().appendChild(ghost)
       event.dataTransfer.setDragImage(ghost, 0, 0)
       window.setTimeout(() => ghost.remove(), 0)
     }
@@ -4102,6 +4500,19 @@ class BlockHandleView {
       document.removeEventListener('scroll', this.handleScroll, true)
     } else {
       ;(this.scrollTarget as HTMLElement).removeEventListener('scroll', this.handleScroll)
+    }
+    window.removeEventListener('resize', this.handleViewportChange)
+    window.visualViewport?.removeEventListener('resize', this.handleViewportChange)
+    document.removeEventListener('load', this.handleResourceLoad, true)
+    document.fonts?.removeEventListener?.('loadingdone', this.handleResourceLoad)
+    document.removeEventListener('focusin', this.handleFocusIn, true)
+    this.modalObserver?.disconnect()
+    this.modalObserver = null
+    this.resizeObserver?.disconnect()
+    this.resizeObserver = null
+    if (this.scrollRestoreTimer !== null) {
+      window.clearTimeout(this.scrollRestoreTimer)
+      this.scrollRestoreTimer = null
     }
     if (this.hideTimer) clearTimeout(this.hideTimer)
     if (this.menuHideTimer) window.clearTimeout(this.menuHideTimer)

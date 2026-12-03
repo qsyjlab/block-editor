@@ -1,8 +1,11 @@
 @import './code-block.css';
 @import './image.css';
 @import './list.css';
+@import './table-interaction.css';
 
-:root {
+/* 设计变量只作用于编辑器根节点与浮层根，避免污染宿主应用全局变量 */
+.be-editor-root,
+#be-ui-layer-root {
   /* Semantic tokens - light */
   --primary-color: #4f7cff;
   --primary-hover: #3d6df7;
@@ -52,7 +55,8 @@
   --sidebar-width: 240px;
 }
 
-[data-be-theme='dark'] {
+.be-editor-root[data-be-theme='dark'],
+#be-ui-layer-root[data-be-theme='dark'] {
   --primary-color: #7aa2ff;
   --primary-hover: #8eb0ff;
   --brand-solid-bg: color-mix(in srgb, var(--primary-color) 68%, #2a3f84);
@@ -440,6 +444,22 @@
   min-height: 500px;
 }
 
+/* 只读态：隐藏编辑入口，保留正文可读性 */
+[data-be-readonly='true'] [data-be-region='toolbar'],
+[data-be-readonly='true'] .be-image-align-bar,
+[data-be-readonly='true'] .be-resize-handle,
+[data-be-readonly='true'] .be-image-controls-active .be-resize-handle {
+  display: none !important;
+}
+
+[data-be-readonly='true'] .ProseMirror {
+  cursor: default;
+}
+
+[data-be-readonly='true'] .ProseMirror ::selection {
+  background: color-mix(in srgb, var(--primary-color) 22%, transparent);
+}
+
 /* .ProseMirror p {
   margin-bottom: 1em;
 } */
@@ -798,28 +818,74 @@ ul[data-type='taskList'] li > div {
 }
 
 /* Table - Yuque Style Refined */
+.ProseMirror .tableWrapper {
+  overflow-x: auto;
+  overflow-y: visible;
+  max-width: 100%;
+  margin: 18px 0 30px;
+  /* overflow-x:auto 会把 overflow-y 也算成 auto，1px 外框会被滚动容器裁掉；留 2px 内边距 */
+  padding: 2px 2px 12px;
+}
+
+/* 飞书表格：100px 列宽、41px 行高、8px 内边距、浅灰右/下/上网格、无外框 */
 .ProseMirror table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
-  width: 100%;
-  margin: 10px 0 12px;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
+  width: max-content;
+  min-width: 0;
+  margin: 0;
+  overflow: visible;
+  /* 外框必须完整显示：上/左/右/下各 1px，内部网格由 cell 右/下边框组成 */
+  border: 1px solid #dee0e3;
+}
+
+.ProseMirror .tableWrapper table {
+  margin: 0;
 }
 
 .ProseMirror table.be-table-selected {
-  border-color: color-mix(in srgb, var(--primary-color) 58%, var(--border-color));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 46%, transparent);
 }
 
 .ProseMirror td,
 .ProseMirror th {
-  min-width: 1em;
-  border: 1px solid var(--border-color);
-  padding: 8px 10px; /* 增加内边距 */
+  width: 100px;
+  min-width: 100px;
+  height: 41px;
+  padding: 8px;
+  border: 0;
+  border-right: 1px solid #dee0e3;
+  border-bottom: 1px solid #dee0e3;
+  font-size: 12px;
+  line-height: 21.6px;
+  color: #1f2329;
   vertical-align: top;
   box-sizing: border-box;
   position: relative;
+  background: transparent;
+}
+
+.ProseMirror td:first-child,
+.ProseMirror th:first-child {
+  border-left: 0;
+}
+
+.ProseMirror tr:last-child > td,
+.ProseMirror tr:last-child > th {
+  border-bottom: 0;
+}
+
+.ProseMirror tr > td:last-child,
+.ProseMirror tr > th:last-child {
+  border-right: 0;
+}
+
+.ProseMirror td p,
+.ProseMirror th p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 21.6px;
 }
 
 .ProseMirror table.be-table-selected td,
@@ -828,9 +894,15 @@ ul[data-type='taskList'] li > div {
 }
 
 .ProseMirror th {
-  font-weight: 600;
+  font-weight: 400;
   text-align: left;
-  background-color: var(--surface-soft);
+  background-color: transparent;
+  color: var(--text-color);
+}
+
+[data-be-theme='dark'] .ProseMirror td,
+[data-be-theme='dark'] .ProseMirror th {
+  border-color: #3a3d42;
   color: var(--text-color);
 }
 
@@ -930,6 +1002,7 @@ ul[data-type='taskList'] li > div {
 .be-table-insert-control {
   position: fixed;
   z-index: 240092;
+  pointer-events: auto;
   width: 20px;
   height: 20px;
   border: 0;
@@ -981,10 +1054,10 @@ ul[data-type='taskList'] li > div {
   pointer-events: none;
 }
 
-/* 热区/插入点必须在表级 handle(240091) 之上，否则点击无响应 */
+/* 热区层低于表级 handle：重叠时让整表 handle 优先，非重叠区域仍可选行列/插入。 */
 .be-table-trigger-layer.is-table-chrome-active,
 .be-table-trigger-layer.is-insert-chrome-priority {
-  z-index: 240100;
+  z-index: 240080;
   pointer-events: auto;
 }
 
@@ -1009,7 +1082,8 @@ ul[data-type='taskList'] li > div {
 }
 
 .is-table-chrome-active .be-table-axis-zone {
-  background: color-mix(in srgb, var(--primary-color) 10%, transparent);
+  /* 飞书式：轴热区默认透明，仅 hover/选中时显示，避免表格一直挂着蓝色条 */
+  background: transparent;
 }
 
 .be-table-axis-zone:hover,
@@ -1017,8 +1091,10 @@ ul[data-type='taskList'] li > div {
   background: color-mix(in srgb, var(--primary-color) 24%, transparent);
 }
 
-/* 边界圆点：插入行/列（飞书：6px 灰点贴在表格网格线上） */
+/* 边界圆点：插入行/列。飞书实际只在边缘 hover 时露出加号；
+   这里隐藏圆点，统一由边缘加号承担插入入口，避免满表圆点噪声。 */
 .be-table-insert-dot {
+  display: none !important;
   position: absolute;
   width: 6px;
   height: 6px;
@@ -1028,6 +1104,13 @@ ul[data-type='taskList'] li > div {
   pointer-events: auto;
   cursor: pointer;
   z-index: 5;
+}
+
+.be-table-insert-dot::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 999px;
 }
 
 .be-table-insert-dot:hover {
@@ -1589,7 +1672,7 @@ ul[data-type='taskList'] li > div {
   min-width: 240px;
   max-height: min(70vh, 560px);
   overflow-y: auto;
-  z-index: 240040 !important;
+  z-index: 240200 !important;
   pointer-events: auto !important;
   cursor: default;
   user-select: none;
@@ -2256,7 +2339,8 @@ html[data-be-marquee-selecting='1'] .ProseMirror {
 .be-dialog-overlay {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  /* 高于 block handle / 表格热区 / 工具栏浮层，避免对话框被编辑器 chrome 穿透 */
+  z-index: 240300;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2643,4 +2727,76 @@ html[data-be-marquee-selecting='1'] .ProseMirror {
   top: -1.4em;
   user-select: none;
   white-space: nowrap;
+}
+
+/* 表格块缩进（TableIndent decoration 写入 data-indent） */
+.ProseMirror table[data-indent='1'] {
+  margin-left: 2em;
+}
+.ProseMirror table[data-indent='2'] {
+  margin-left: 4em;
+}
+.ProseMirror table[data-indent='3'] {
+  margin-left: 6em;
+}
+.ProseMirror table[data-indent='4'] {
+  margin-left: 8em;
+}
+
+/* 飞书风格表格插入尺寸选择器 */
+.be-table-insert-picker {
+  position: fixed;
+  z-index: 240210;
+  min-width: 236px;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--paper-bg);
+  box-shadow: var(--shadow-elevated);
+  color: var(--text-color);
+}
+
+.be-table-insert-picker__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.be-table-insert-picker__count {
+  color: var(--primary-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.be-table-insert-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(10, 18px);
+  gap: 4px;
+}
+
+.be-table-insert-picker__cell {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--paper-bg);
+  cursor: pointer;
+  transition:
+    background 0.08s ease,
+    border-color 0.08s ease;
+}
+
+.be-table-insert-picker__cell.is-active {
+  border-color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 22%, var(--paper-bg));
+}
+
+.be-table-insert-picker__hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
 }

@@ -76,6 +76,28 @@ pnpm docs:build
 
 ## 4. 最小接入示例
 
+推荐使用一步式挂载 `createBlockEditor`：
+
+```ts
+import { createBlockEditor } from '@block-editor/editor'
+import '@block-editor/editor/style.css'
+
+const editor = createBlockEditor({
+  container: document.querySelector('#app')!,
+  content: '<p>Hello</p>',
+  i18n: 'zh-CN',
+  ui: {
+    theme: 'auto',
+    layout: { preset: 'default' },
+  },
+})
+
+// 卸载
+editor.destroy()
+```
+
+需要自己组合布局时，底层 API 仍然可用：
+
 ```ts
 import { EditorCore, EditorUIRenderer } from '@block-editor/editor'
 
@@ -93,3 +115,8 @@ new EditorUIRenderer(core, document.querySelector('#app')!, {
   commentPanelDefaultVisible: true,
 })
 ```
+
+## 5. 发布产物与外部业务接入
+
+- 产物包安装方式：[产物包接入](/usage/release-artifacts)
+- 外部文档模型 / 知识库接入：[独立发布与外部文档接入](/usage/standalone-integration)

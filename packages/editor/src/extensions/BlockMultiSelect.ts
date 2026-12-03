@@ -271,17 +271,16 @@ export const BlockMultiSelect = Extension.create<{}, BlockMultiSelectStorage>({
             }
 
             try {
-              pushNode(targetType.create({ ...node.attrs, ...attrs }, node.content, node.marks), true)
+              pushNode(
+                targetType.create({ ...node.attrs, ...attrs }, node.content, node.marks),
+                true,
+              )
             } catch {
               pushNode(node, true)
             }
           }
 
-          const tr = state.tr.replaceWith(
-            0,
-            state.doc.content.size,
-            Fragment.fromArray(rebuilt),
-          )
+          const tr = state.tr.replaceWith(0, state.doc.content.size, Fragment.fromArray(rebuilt))
 
           storage.selectedPositions = newSelected
           editor.view.dispatch(tr.setMeta('blockMultiSelectUpdate', true))
@@ -481,7 +480,8 @@ class BlockMultiSelectOverlayView {
       bottom: '0',
       width: '100%',
       height: '100%',
-      overflow: 'hidden',
+      // 不要裁掉 overlay 的 1px outline 和左侧强调条
+      overflow: 'visible',
       pointerEvents: 'none',
       zIndex: '80',
     })
@@ -539,10 +539,11 @@ class BlockMultiSelectOverlayView {
       overlay.className = 'be-block-multiselect-selected-overlay'
       Object.assign(overlay.style, {
         position: 'absolute',
-        left: `${Math.max(0, blockRect.left - containerRect.left)}px`,
-        top: `${Math.max(0, blockRect.top - containerRect.top)}px`,
-        width: `${Math.max(0, blockRect.width)}px`,
-        height: `${Math.max(0, blockRect.height)}px`,
+        // 内缩 1px，避免 outline 正好落在容器右/下边缘被裁掉
+        left: `${Math.max(0, blockRect.left - containerRect.left + 1)}px`,
+        top: `${Math.max(0, blockRect.top - containerRect.top + 1)}px`,
+        width: `${Math.max(0, blockRect.width - 2)}px`,
+        height: `${Math.max(0, blockRect.height - 2)}px`,
         borderRadius: '4px',
         outline: '1px solid color-mix(in srgb, var(--primary-color) 60%, transparent)',
         background: 'color-mix(in srgb, var(--primary-color) 12%, transparent)',
@@ -643,6 +644,9 @@ class BlockMultiSelectOverlayView {
     if ((event.target as HTMLElement)?.closest('.be-toolbar')) return
     if ((event.target as HTMLElement)?.closest('.be-table-toolbar')) return
     if ((event.target as HTMLElement)?.closest('.be-selection-tooltip')) return
+    // 表格在正文左侧时，首列表格单元会落进 marquee 起始带；
+    // 表格内容必须优先进入单元格编辑，不能被整块框选拦截。
+    if ((event.target as HTMLElement)?.closest('table')) return
 
     const bounds = this.getCanvasBounds()
     if (!bounds) return

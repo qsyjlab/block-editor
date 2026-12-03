@@ -15,6 +15,8 @@ import ShortcutScenePage from './scenes/pages/ShortcutScenePage.vue'
 import PluginizedModulesScenePage from './scenes/pages/PluginizedModulesScenePage.vue'
 import CustomCommentPanelScenePage from './scenes/pages/CustomCommentPanelScenePage.vue'
 import CustomDrawerModulesScenePage from './scenes/pages/CustomDrawerModulesScenePage.vue'
+import ExternalDocumentScenePage from './scenes/pages/ExternalDocumentScenePage.vue'
+import LargeDocScenePage from './scenes/pages/LargeDocScenePage.vue'
 
 export const SCENE_KEYS = [
   'default',
@@ -30,6 +32,8 @@ export const SCENE_KEYS = [
   'pluginized-modules',
   'custom-comment-panel',
   'custom-drawer-modules',
+  'external-document',
+  'large-doc',
   'behavior-benchmark',
   'regression',
 ] as const
@@ -144,6 +148,20 @@ const sceneRoutes: SceneRouteRecord[] = [
     path: '/scenes/custom-drawer-modules',
     component: CustomDrawerModulesScenePage,
     group: 'layout-custom',
+  },
+  {
+    key: 'external-document',
+    title: '外部块文档接入（CMS）',
+    path: '/scenes/external-document',
+    component: ExternalDocumentScenePage,
+    group: 'feature',
+  },
+  {
+    key: 'large-doc',
+    title: '大数据可用性冒烟',
+    path: '/scenes/large-doc',
+    component: LargeDocScenePage,
+    group: 'feature',
   },
   {
     key: 'behavior-benchmark',

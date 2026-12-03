@@ -6,7 +6,7 @@
  * 3. Word / 网页复制 → 移除 <script> / <style> / <meta> 等噪声标签
  */
 import { Extension } from '@tiptap/core'
-import { Plugin, PluginKey, TextSelection } from 'prosemirror-state'
+import { Plugin, PluginKey, Selection, TextSelection } from 'prosemirror-state'
 import { markdownToEditorHtml } from '../import/MarkdownImporter'
 
 const URL_REGEX = /^(https?:\/\/)[^\s/$.?#].[^\s]*$/i
@@ -67,7 +67,7 @@ type SmartPasteEditorLike = {
         to: number
       }
       tr: {
-        setSelection: (selection: TextSelection) => {
+        setSelection: (selection: Selection) => {
           scrollIntoView: () => unknown
         }
       }

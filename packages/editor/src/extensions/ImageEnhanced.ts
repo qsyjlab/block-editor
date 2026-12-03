@@ -26,6 +26,8 @@ declare module '@tiptap/core' {
     imageEnhanced: {
       setImageAlign: (align: ImageAlign) => ReturnType
       setImageSize: (width: number, height?: number) => ReturnType
+      /** 重新按 resolveSrc 计算展示地址（异步拿到预签名地址后调用） */
+      refreshImageSources: () => ReturnType
     }
   }
 }
@@ -34,10 +36,15 @@ export type ImageAlign = 'left' | 'center' | 'right' | 'full'
 
 const MIN_WIDTH = 60
 const MAX_WIDTH = 1200
-interface ImageEnhancedOptions {
+export interface ImageEnhancedOptions {
   HTMLAttributes: Record<string, any>
   i18n: ImageEnhancedI18n
   enableCaption: boolean
+  /**
+   * 展示用 src 解析器：文档里保留原始 src（如 fileId），渲染时替换为可访问地址。
+   * 仅影响 NodeView 展示，不写回节点属性，因此保存/导出仍是原始值。
+   */
+  resolveSrc?: (src: string) => string
 }
 
 const DEFAULT_IMAGE_ENHANCED_I18N: ImageEnhancedI18n = resolveEditorI18n('en-US').imageEnhanced
@@ -50,6 +57,7 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
       ...this.parent?.(),
       i18n: DEFAULT_IMAGE_ENHANCED_I18N,
       enableCaption: false,
+      resolveSrc: undefined,
     }
   },
 
@@ -95,8 +103,23 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
   },
 
   addCommands() {
+    const resolveSrc = this.options.resolveSrc
+
     return {
       ...this.parent?.(),
+      refreshImageSources:
+        () =>
+        ({ editor }) => {
+          const images = editor.view.dom.querySelectorAll<HTMLImageElement>(
+            'img[data-be-image-preview="true"]',
+          )
+          images.forEach((img) => {
+            const rawSrc = img.dataset.beRawSrc || ''
+            const nextSrc = resolveSrc ? resolveSrc(rawSrc) : rawSrc
+            if (nextSrc && img.src !== nextSrc) img.src = nextSrc
+          })
+          return true
+        },
       setImageAlign:
         (align: ImageAlign) =>
         ({ commands, editor }) => {
@@ -136,7 +159,9 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
 
       // --- img ---
       const img = document.createElement('img')
-      img.src = node.attrs.src || ''
+      const rawSrc = node.attrs.src || ''
+      img.dataset.beRawSrc = rawSrc
+      img.src = this.options.resolveSrc ? this.options.resolveSrc(rawSrc) : rawSrc
       img.alt = node.attrs.alt || ''
       img.title = node.attrs.title || ''
       img.setAttribute('data-be-image-preview', 'true')
@@ -263,7 +288,6 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
         alignBar.style.display = visible ? 'flex' : 'none'
         figure.classList.toggle('be-image-controls-active', visible)
         wrapper.classList.toggle('be-image-controls-active', visible)
-        editor.view.dom.toggleAttribute('data-be-image-active', visible)
       }
       setControlsVisible(false)
 
@@ -373,11 +397,9 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
 
       return {
         dom: figure,
-        ignoreMutation: (mutation) => {
-          // ignore caption edits — they're contentEditable but outside contentDOM
-          if (figcaption && figcaption.contains(mutation.target as Node)) return true
-          return false
-        },
+        // 图片是 atom 节点，figure 内的 class/样式/caption 变化都属于 NodeView UI，
+        // 不能让 ProseMirror 把它们当成内容 mutation 后重建整个 NodeView。
+        ignoreMutation: () => true,
         update(updatedNode) {
           if (updatedNode.type.name !== 'image') return false
           const newAlign: ImageAlign = updatedNode.attrs.align || 'center'
@@ -410,7 +432,6 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
           return false
         },
         destroy() {
-          editor.view.dom.removeAttribute('data-be-image-active')
           document.removeEventListener('click', onDocumentClick)
           document.removeEventListener('mousemove', onMove)
           document.removeEventListener('mouseup', onUp)

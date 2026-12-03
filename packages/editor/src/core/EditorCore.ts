@@ -1,4 +1,6 @@
 import { Editor } from '@tiptap/core'
+import type { Extensions } from '@tiptap/core'
+import type { Slice } from 'prosemirror-model'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { ImageEnhanced } from '../extensions/ImageEnhanced'
@@ -22,6 +24,7 @@ import FontFamily from '@tiptap/extension-font-family'
 import { FontSize } from '../extensions/FontSize'
 import { LineHeight } from '../extensions/LineHeight'
 import { BlockHandle } from '../extensions/block-handle'
+import { TableInteraction } from '../extensions/table-interaction'
 import { CurrentLineHighlight } from '../extensions/CurrentLineHighlight'
 import { SelectionTooltip } from '../extensions/SelectionTooltip'
 import { FindReplace } from '../extensions/FindReplace'
@@ -34,7 +37,9 @@ import { SlashCommand } from '../extensions/SlashCommand'
 import { Callout } from '../extensions/Callout'
 import { SmartPaste } from '../extensions/SmartPaste'
 import { BlockMultiSelect } from '../extensions/BlockMultiSelect'
-import { BlockAnchor } from '../extensions/BlockAnchor'
+import { BlockAnchor, generateBlockId } from '../extensions/BlockAnchor'
+import { TableRangeSelection } from '../extensions/TableRangeSelection'
+import { TableIndent } from '../extensions/TableIndent'
 import { VersionHistoryManager } from './VersionHistory'
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCursor from '@tiptap/extension-collaboration-cursor'
@@ -55,6 +60,7 @@ import { resolveEditorI18n } from '../i18n'
 import type { EditorI18n } from '../i18n'
 import type { EditorUIConfig } from '../ui/config/operation-bars'
 import { ShortcutManager } from './ShortcutManager'
+import { serializeClipboardText } from '../utils/clipboardText'
 
 // Simple Event Bus
 type Listener = (...args: any[]) => void
@@ -78,6 +84,15 @@ class EventBus {
   }
 }
 
+export type BlockActionName = 'sync' | 'share' | 'saveAsTemplate'
+
+export interface BlockActionEvent {
+  action: BlockActionName
+  blockId?: string
+  node: any
+  editor: Editor
+}
+
 export interface CollaborationOptions {
   enabled?: boolean
   roomName?: string
@@ -96,6 +111,18 @@ export interface EditorCoreOptions {
   collaboration?: CollaborationOptions
   i18n?: string | Partial<EditorI18n>
   uiConfig?: EditorUIConfig
+  /** 是否可编辑，默认 true；运行期可通过 setEditable 切换 */
+  editable?: boolean
+  /** 顶层块 blockId 自动补齐：true 用默认生成器，函数用自定义生成器，默认关闭 */
+  blockIds?: boolean | (() => string)
+  /** 图片展示用 src 解析器（如 fileId -> 预签名 URL），不写回文档 */
+  resolveImageSrc?: (src: string) => string
+  /** 宿主自定义扩展（如附件节点）；追加在内置扩展之后 */
+  extensions?: Extensions
+  /** 表级菜单中的宿主动作（同步块/分享/保存模板） */
+  onBlockAction?: (event: BlockActionEvent) => void
+  /** 表格 chrome 实现：next = 新 TableInteraction；legacy = 旧 block-handle 表格逻辑 */
+  tableChrome?: 'legacy' | 'next'
 }
 
 export class EditorCore {
@@ -111,9 +138,14 @@ export class EditorCore {
   public shortcuts: ShortcutManager
   private ydoc: Y.Doc | null = null
   private shortcutDisposers: Array<() => void> = []
+  private blockActionHandler?: (event: BlockActionEvent) => void
 
   constructor(options: EditorCoreOptions) {
     this.events = new EventBus()
+    if (options.onBlockAction) {
+      this.blockActionHandler = (event: BlockActionEvent) => options.onBlockAction?.(event)
+      this.events.on('blockAction', this.blockActionHandler)
+    }
     this.i18n = resolveEditorI18n(options.i18n)
     this.uiConfig = options.uiConfig
     this.shortcuts = new ShortcutManager()
@@ -169,6 +201,7 @@ export class EditorCore {
       ImageEnhanced.configure({
         i18n: this.i18n.imageEnhanced,
         enableCaption: options.imageCaptionEnabled ?? false,
+        resolveSrc: options.resolveImageSrc,
       }),
       TaskList,
       TaskItem.configure({
@@ -177,6 +210,8 @@ export class EditorCore {
       Table.configure({
         resizable: true,
       }),
+      TableRangeSelection,
+      TableIndent,
       TableRow,
       TableHeader,
       TableCell,
@@ -206,19 +241,39 @@ export class EditorCore {
       }),
       SmartPaste,
       BlockMultiSelect,
-      BlockAnchor,
+      BlockAnchor.configure({
+        generateId:
+          options.blockIds === true
+            ? generateBlockId
+            : typeof options.blockIds === 'function'
+              ? options.blockIds
+              : null,
+      }),
       BlockHandle.configure({
         i18n: this.i18n.blockHandle,
+        tableChrome: options.tableChrome === 'legacy' ? 'legacy' : 'next',
+      }),
+      TableInteraction.configure({
+        enabled: options.tableChrome !== 'legacy',
+        i18n: {
+          insertRow: this.i18n.blockHandle.tableInsertRow,
+          insertColumn: this.i18n.blockHandle.tableInsertColumn,
+        },
       }),
       CurrentLineHighlight,
       SelectionTooltip,
       FindReplace,
+      ...(options.extensions || []),
     ]
 
     this.editor = new Editor({
       element: options.element,
       extensions,
       content: options.content,
+      editable: options.editable ?? true,
+      editorProps: {
+        clipboardTextSerializer: (slice: Slice) => serializeClipboardText(slice),
+      },
       onUpdate: ({ editor }: { editor: Editor }) => {
         options.onUpdate?.(editor)
         this.syncInteractionMode(editor)
@@ -277,7 +332,23 @@ export class EditorCore {
     this.events.emit('modeChange', nextMode)
   }
 
+  /** 当前是否可编辑 */
+  public get editable(): boolean {
+    return this.editor.isEditable
+  }
+
+  /** 切换编辑态；只改变用户交互，不触碰文档内容 */
+  public setEditable(editable: boolean): void {
+    if (this.editor.isEditable === editable) return
+    this.editor.setEditable(editable)
+    this.events.emit('editableChange', editable)
+  }
+
   public destroy() {
+    if (this.blockActionHandler) {
+      this.events.off('blockAction', this.blockActionHandler)
+      this.blockActionHandler = undefined
+    }
     this.shortcutDisposers.forEach((dispose) => dispose())
     this.shortcutDisposers = []
     this.shortcuts.stop()

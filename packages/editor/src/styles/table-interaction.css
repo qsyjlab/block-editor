@@ -1,0 +1,79 @@
+/* 飞书式表格交互：单 overlay，只在边缘出现 */
+.be-table-interaction {
+  position: fixed;
+  inset: 0;
+  z-index: 240210;
+  pointer-events: none;
+}
+
+.be-table-interaction__edge-bar {
+  position: fixed;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary-color) 74%, transparent);
+  pointer-events: none;
+}
+
+.be-table-interaction__insert-line {
+  position: fixed;
+  border-radius: 999px;
+  background: var(--primary-color);
+  pointer-events: none;
+}
+
+.be-table-interaction__insert-plus {
+  position: fixed;
+  width: 22px;
+  height: 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--primary-color) 34%, var(--border-color));
+  border-radius: 999px;
+  background: var(--paper-bg);
+  color: var(--primary-color);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--text-color) 12%, transparent);
+}
+
+.be-table-interaction__insert-plus:hover {
+  border-color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 6%, var(--paper-bg));
+}
+
+.be-table-interaction__tooltip {
+  position: fixed;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 插入/聚焦表格时给顶部工具栏留出滚动余量，避免表格被裁切 */
+.editor-scroll-area,
+.doc-scroll,
+[data-be-scroll-container] {
+  scroll-padding-top: 84px;
+}
+
+/* v2 唯一实现：旧 table chrome 一律不渲染（防止残留层/旧包样式漏出） */
+.be-table-trigger-layer,
+.be-table-insert-control,
+.be-table-insert-indicator,
+.be-table-insert-tooltip,
+.be-table-insert-dot,
+.be-table-axis-bar {
+  display: none !important;
+}
+.be-table-interaction__hover-frame {
+  position: fixed;
+  border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+  border-radius: 2px;
+  pointer-events: none;
+}

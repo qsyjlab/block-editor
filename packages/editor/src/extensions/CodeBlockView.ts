@@ -313,12 +313,8 @@ export class CodeBlockView {
   private async ensureLanguageLoaded(language?: string | null) {
     const result = await ensureCodeLanguageRegistered(language)
 
-    const currentLanguage = (this.node.attrs.language || 'plaintext') as string
-    if (currentLanguage !== result.language) {
-      this.updateAttributes({ language: result.language })
-      return
-    }
-
+    // 不在挂载/首帧把 'ts' 之类的别名写回 'typescript'：那会产生一次真实文档变更，
+    // 导致打开文档就触发自动保存。高亮仍使用注册后的规范语言，节点属性保持原值。
     if (result.loadedNow) {
       this.refreshHighlight()
     }
@@ -368,8 +364,11 @@ export class CodeBlockView {
     const node = state.doc.nodeAt(pos)
     if (!node) return
 
+    // 语法包异步加载完成后只需刷新 NodeView，不应让宿主把这次“装饰性重绘”
+    // 当成文档变更（否则打开含代码块的文档就会触发一次自动保存）。
     const tr = state.tr.setNodeMarkup(pos, undefined, { ...node.attrs }, node.marks)
     tr.setMeta('addToHistory', false)
+    tr.setMeta('preventUpdate', true)
     this.editor.view.dispatch(tr)
   }
 

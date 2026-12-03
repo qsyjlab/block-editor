@@ -46,3 +46,7 @@ coverage
 packages/editor/dist
 
 apps/src
+# Generated release artifacts
+artifacts
+bundle
+packages/editor/bundle
