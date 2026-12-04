@@ -1,10 +1,12 @@
 import { Editor, JSONContent } from '@tiptap/core'
 import type { VersionHistoryCoreI18n } from '../i18n/types'
 
+export type VersionSnapshotSource = 'initial' | 'auto' | 'manual' | 'restore'
+
 export interface VersionSnapshot {
   id: string
   createdAt: number
-  source: 'auto' | 'manual' | 'restore'
+  source: VersionSnapshotSource
   label: string
   excerpt: string
   authorName: string
@@ -48,13 +50,16 @@ interface RawDiffLine {
 export interface VersionHistoryOptions {
   maxSnapshots?: number
   autoSnapshotIntervalMs?: number
+  /** 连续编辑时把这段时间内的自动快照合并为一条历史记录 */
+  autoSnapshotMergeWindowMs?: number
   authorName?: string
   getAuthorName?: () => string
   i18n?: VersionHistoryCoreI18n
 }
 
-const DEFAULT_MAX_SNAPSHOTS = 30
+const DEFAULT_MAX_SNAPSHOTS = 50
 const DEFAULT_INTERVAL = 15000
+const DEFAULT_MERGE_WINDOW = 3 * 60 * 1000
 const DEFAULT_VERSION_HISTORY_CORE_I18N: VersionHistoryCoreI18n = {
   defaultAuthorName: 'Current User',
   initialSnapshotLabel: 'Initial Version',
@@ -70,6 +75,7 @@ export class VersionHistoryManager {
   private snapshots: VersionSnapshot[] = []
   private maxSnapshots: number
   private autoSnapshotIntervalMs: number
+  private autoSnapshotMergeWindowMs: number
   private lastContentHash = ''
   private lastAutoSnapshotAt = 0
   private suspendAutoCapture = false
@@ -82,6 +88,7 @@ export class VersionHistoryManager {
     this.editor = editor
     this.maxSnapshots = options.maxSnapshots || DEFAULT_MAX_SNAPSHOTS
     this.autoSnapshotIntervalMs = options.autoSnapshotIntervalMs || DEFAULT_INTERVAL
+    this.autoSnapshotMergeWindowMs = options.autoSnapshotMergeWindowMs || DEFAULT_MERGE_WINDOW
     this.storageKey = this.buildStorageKey()
     this.i18n = options.i18n || DEFAULT_VERSION_HISTORY_CORE_I18N
     this.authorName = options.authorName || this.i18n.defaultAuthorName
@@ -91,7 +98,7 @@ export class VersionHistoryManager {
     if (this.snapshots.length > 0) {
       this.lastContentHash = JSON.stringify(this.snapshots[0].content)
     } else {
-      this.createSnapshot(this.i18n.initialSnapshotLabel, 'manual', true)
+      this.createSnapshot(this.i18n.initialSnapshotLabel, 'initial', true)
     }
   }
 
@@ -101,7 +108,26 @@ export class VersionHistoryManager {
     if (now - this.lastAutoSnapshotAt < this.autoSnapshotIntervalMs) return
 
     this.lastAutoSnapshotAt = now
-    this.createSnapshot(this.i18n.autoSnapshotLabel, 'auto')
+    const content = this.editor.getJSON()
+    const hash = JSON.stringify(content)
+    if (hash === this.lastContentHash) return
+
+    const latest = this.snapshots[0]
+    if (
+      latest &&
+      latest.source === 'auto' &&
+      now - latest.createdAt < this.autoSnapshotMergeWindowMs
+    ) {
+      latest.createdAt = now
+      latest.excerpt = this.buildExcerpt()
+      latest.authorName = this.resolveAuthorName()
+      latest.content = content
+      this.lastContentHash = hash
+      this.persist()
+      return
+    }
+
+    this.createSnapshot(this.i18n.autoSnapshotLabel, 'auto', true)
   }
 
   public createManualSnapshot(label = this.i18n.manualSnapshotLabel) {
@@ -117,6 +143,12 @@ export class VersionHistoryManager {
     if (!target) return null
     const { content: _content, ...meta } = target
     return meta
+  }
+
+  /** 读取快照完整内容，供历史记录只读预览渲染 */
+  public getSnapshotContent(snapshotId: string): JSONContent | null {
+    const target = this.snapshots.find((item) => item.id === snapshotId)
+    return target ? target.content : null
   }
 
   public getSnapshotDiff(snapshotId: string, baseSnapshotId?: string): SnapshotDiffResult | null {

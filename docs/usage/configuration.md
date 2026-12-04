@@ -90,5 +90,5 @@ new EditorUIRenderer(core, container, {
 
 ## i18n fallback 约定
 
-工具栏对话框（插入链接/插入图片/版本历史）在未显式传入词条时，统一使用 `en-US` 作为组件级 fallback。  
+工具栏弹层（插入链接/插入图片/历史记录面板）在未显式传入词条时，统一使用 `en-US` 作为组件级 fallback。  
 业务侧只要给 `EditorCore` 传 `i18n: "zh-CN" | "en-US" | Partial<EditorI18n>`，对话框会自动覆盖为业务语言。

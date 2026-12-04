@@ -110,7 +110,7 @@
 
 ## 9. Dialog 默认 i18n fallback 链路
 
-`InsertLinkDialog / InsertImageDialog / VersionHistoryDialog` 构造\
+`InsertLinkDialog / InsertImageDialog / VersionHistoryPanel` 构造\
 -> 未传 `i18n` 时统一走 `resolveEditorI18n("en-US").dialogs.*`\
 -> 业务侧传入 `EditorCore.i18n` 时覆盖 fallback\
 -> 对话框 UI 文案保持可国际化、无组件内硬编码中文默认值。
@@ -119,7 +119,7 @@
 
 - `packages/editor/src/ui/toolbar/dialogs/insert-link-dialog.ts`
 - `packages/editor/src/ui/toolbar/dialogs/insert-image-dialog.ts`
-- `packages/editor/src/ui/toolbar/dialogs/version-history-dialog.ts`
+- `packages/editor/src/ui/panels/version-history-panel.ts`
 - `packages/editor/src/i18n/index.ts`
 
 ## 10. Playground E2E 回归链路
@@ -274,16 +274,29 @@
 - `packages/editor/src/ui/menus/find-replace-panel.ts`
 - `packages/editor/src/ui/menus/block-multi-select-bar.ts`
 
-## 20. 版本历史 diff 基线解析链路（2026-03-31 修复）
+## 20. 版本历史面板链路（2026-12-04 飞书式重做）
 
-版本列表行展开\
--> `VersionHistoryDialog.resolveBaseSnapshotForDiff()` 选择真实对比基线（跳过无变化快照）\
--> `renderDetail/openFullDiffDialog` 统一使用该基线\
--> `VersionHistoryManager.getSnapshotDiff(currentId, baseId)` 输出一致的统计与详情。
+`Toolbar` 点击“版本历史”\
+-> `defaultToolbarItems` 构造 `VersionHistoryPanel(editorCore, i18n.dialogs.versionHistory, locale)`\
+-> `VersionHistoryPanel.open()`：`resolveUILayerHost('overlay')` 挂载右侧面板 + 主画布预览层，`EditorCore.setEditable(false)` 冻结编辑\
+-> `VersionHistoryManager.listSnapshots()` 取元数据，按本地日期分组（今天/昨天/日期）渲染列表\
+-> 点击条目 `select(index)` -> `VersionHistoryManager.getSnapshotContent(id)` 取 JSON\
+-> `PMNode.fromJSON` + `DOMSerializer.serializeFragment` 静态渲染到 `.ProseMirror` 只读容器，不写回 live editor\
+-> 与更早一条快照做块级文本对比，新增/修改块加 `data-be-history-changed` 紫色标记\
+-> 顶部 banner：`返回此历史记录` -> `restoreSnapshot(id)`（恢复前自动补 restore 快照）；`编辑记录 i/n` + 上一版/下一版切换\
+-> 关闭面板（X / Esc）恢复 `setEditable` 原状态并 focus 编辑器。
+
+快照数据策略：
+
+- 自动快照每 15s 采样，连续编辑 3 分钟内的自动快照合并为同一条历史记录；
+- 手动/恢复前快照始终独立保留；默认最多 50 条，localStorage 持久化；
+- 首个快照 `source = 'initial'`，面板显示“创建了文档”。
 
 关键文件：
 
-- `packages/editor/src/ui/toolbar/dialogs/version-history-dialog.ts`
+- `packages/editor/src/ui/panels/version-history-panel.ts`
+- `packages/editor/src/styles/version-history-panel.css`
+- `packages/editor/src/ui/toolbar/defaultToolbarItems.ts`
 - `packages/editor/src/core/VersionHistory.ts`
 
 ## 19. 快捷键统一分发链路（P0-SK2~SK5）

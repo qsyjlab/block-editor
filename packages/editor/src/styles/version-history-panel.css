@@ -1,0 +1,203 @@
+/* 飞书式历史记录：右侧版本列表 + 主画布只读预览 */
+.be-history-panel,
+.be-history-preview {
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.be-history-panel {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-bg);
+  border-left: 1px solid var(--border-color);
+  box-shadow: -6px 0 24px color-mix(in srgb, var(--text-color) 8%, transparent);
+  overflow: hidden;
+  z-index: 2;
+}
+
+.be-history-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 14px 10px;
+}
+
+.be-history-panel-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.be-history-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.be-history-icon-btn:hover:not(:disabled) {
+  background: var(--surface-soft);
+  color: var(--text-color);
+}
+
+.be-history-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.be-history-icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.be-history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 16px;
+}
+
+.be-history-group-title {
+  padding: 10px 8px 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.be-history-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  margin-bottom: 2px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.be-history-item:hover {
+  background: var(--surface-soft);
+}
+
+.be-history-item[data-be-history-selected='true'] {
+  background: color-mix(in srgb, var(--primary-color) 12%, var(--paper-bg));
+  border-color: color-mix(in srgb, var(--primary-color) 24%, transparent);
+}
+
+.be-history-item-time {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.be-history-item-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.be-history-empty {
+  padding: 16px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.be-history-preview {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-color);
+  overflow: hidden;
+  z-index: 1;
+}
+
+.be-history-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--paper-bg);
+  border-bottom: 1px solid var(--border-color);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text-color) 6%, transparent);
+  flex-shrink: 0;
+}
+
+.be-history-restore-btn {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 6px;
+  background: var(--primary-color);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.be-history-restore-btn:hover {
+  background: var(--primary-hover);
+}
+
+.be-history-pager {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.be-history-record-label {
+  margin-right: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.be-history-preview-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.be-history-preview-paper {
+  padding: 40px;
+  background: var(--paper-bg);
+  border-radius: 2px;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text-color) 14%, transparent);
+}
+
+.be-history-preview-doc {
+  min-height: 320px;
+  user-select: text;
+}
+
+.be-history-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.be-history-preview-doc [data-be-history-changed='true'] {
+  background: color-mix(in srgb, #8b5cf6 14%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #8b5cf6 22%, transparent);
+}

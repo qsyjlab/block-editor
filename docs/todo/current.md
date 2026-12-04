@@ -130,6 +130,21 @@
 - [ ] 行/列插入控制点可见，且插入反馈线与飞书截图一致：列为竖线、行为横线。
 - [ ] 整表菜单和单元格编辑工具栏分层清晰，不互相抢焦点。
 
+### Phase G：历史记录面板对齐飞书
+
+- [x] G1 右侧“历史记录”面板：今天/昨天/日期分组，时间 + 作者，初始条目标记“创建了文档”，选中浅蓝高亮。
+- [x] G2 主画布只读预览：`DOMSerializer` 静态渲染快照内容，不写回 live editor；相对上一版新增/修改块紫色高亮。
+- [x] G3 顶部 banner：返回此历史记录、`编辑记录 i/n`、上一版/下一版；X / Esc 关闭并恢复编辑态。
+- [x] G4 快照策略：自动快照 3 分钟合并窗口、初始快照 `source='initial'`、默认上限 50、新增 `getSnapshotContent()`。
+- [x] G5 移除旧 `VersionHistoryDialog` 与旧 diff/blame 词条，工具栏入口切到 `VersionHistoryPanel`。
+- [x] G6 单测覆盖初始标记、合并窗口、手动快照与内容读取；真实浏览器验证面板/banner/预览。
+
+验收标准：
+
+- [x] `pnpm --filter @block-editor/editor test -- version-history` 通过。
+- [x] `pnpm exec tsc --noEmit`（packages/editor）0 错误。
+- [x] `/scenes/default` 点击“版本历史”后，右侧面板、顶部 banner、只读预览均符合飞书结构。
+
 ## 3. 当前优先顺序
 
 1. Phase A：先建立复现样本和四链路差异矩阵。
@@ -137,7 +152,8 @@
 3. Phase C：修复 PDF 导出空白。
 4. Phase D：处理复制与导出结构一致性。
 5. Phase F：先收口表格与 block handle 的 P0 交互问题。
-6. Phase E：补文档、测试和验收记录。
+6. Phase G：历史记录面板已按飞书结构落地，进入 review。
+7. Phase E：补文档、测试和验收记录。
 
 ## 4. 基准行为项模板
 
@@ -646,3 +662,32 @@
   4. 表格默认占满内容宽度 → 固定列宽 100px（`table { width: auto }` + 单元格 `width: 100px`）。
 - 测试同步：新增 H4.24（沿功能条拖动批量选列）、H4.25（列宽拖拽时功能条/圆点跟随）；H4.23 改为先点击选中再拖动重排。
 - 验证：H2.3 / H3.11 / H3.14 / H4.19~H4.25 全绿；真实浏览器验证列宽拖动 100→151 时 dots 与 band 实时变化。
+
+### 2026-12-04 插入加号缩小/弹入动画 + 表格工具栏补全
+
+- 任务ID：BHI-TABLE-V3-INSERT-POLISH
+- 状态变更：doing -> review
+- 问题与修复：
+  1. 蓝色插入加号仍然偏大 → `INSERT_SIZE` 32 → 18px，图标 18 → 10px，伪元素保留 30px 命中区；
+  2. 缺少弹入动画 → `+` 使用 `be-table-chrome-pop` 180ms 弹性曲线从 0.3 倍放大；圆点 hover 也改为同款弹性曲线；
+  3. 单元格内表格工具栏缺项 → 根因是 F8 分层在非 CellSelection 时隐藏了 `[data-be-table-only]`（行列/合并/背景等）；移除该隐藏逻辑，表格工具栏在表格上下文始终展示完整项目。
+- 验证：真实浏览器工具条包含 单元格背景/对齐/列操作/行操作/表格操作/删除表格 等全部项；`+` 实测 19px、动画 `be-table-chrome-pop 0.18s`。
+
+### 2026-12-04 历史记录面板对齐飞书
+
+- 任务ID：HISTORY-001
+- 状态变更：todo -> review
+- 问题：内置历史记录是 860px 模态框 + diff/blame 表格，与飞书右侧历史面板不一致；自动快照 15s 一条，列表很快被同质条目淹没。
+- 代码改动：
+  - 新增 `packages/editor/src/ui/panels/version-history-panel.ts`：右侧版本面板（日期分组/作者/“创建了文档”/选中态）+ 只读预览层 + 顶部返回/翻页 banner；
+  - 新增 `packages/editor/src/styles/version-history-panel.css` 并在 `styles/index.css` 引入；
+  - `packages/editor/src/core/VersionHistory.ts`：新增 `getSnapshotContent()`，自动快照 3 分钟合并窗口，初始快照 `source='initial'`，默认上限 30 → 50；
+  - i18n 契约改为 `VersionHistoryPanelI18n`（zh/en）；
+  - 删除旧 `ui/toolbar/dialogs/version-history-dialog.ts`，工具栏入口改用 `VersionHistoryPanel.open()`。
+- 验证命令：
+  - `pnpm --filter @block-editor/editor test -- version-history`
+  - `pnpm exec tsc --noEmit`（packages/editor）
+  - `pnpm --filter @block-editor/editor build:css`
+- 验证结果：单测 56/56 通过（含 3 条历史记录用例）；tsc 0 错误；真实浏览器 `/scenes/default` 点击“版本历史”后右侧面板、`编辑记录 1/1`、返回按钮、预览正文均正常。
+- 文档更新：`docs/developer/call-chains.md`、`docs/usage/regression-checklist.md`、`docs/todo/current.md`
+- 风险与待办：预览高亮为块级（非行内 diff）；localStorage 存完整 JSON，超长文档的条数受浏览器配额限制。

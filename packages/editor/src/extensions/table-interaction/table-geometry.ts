@@ -14,7 +14,7 @@ export const DOT_HIT = 12
 /** 边条上判定“靠近网格线”的阈值。 */
 export const BOUNDARY_TOLERANCE = 6
 /** 插入按钮边长（飞书为蓝色圆形按钮）。 */
-export const INSERT_SIZE = 32
+export const INSERT_SIZE = 18
 
 export interface TableContext extends TableMetrics {
   node: PMNode

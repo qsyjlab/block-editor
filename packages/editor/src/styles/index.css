@@ -2,6 +2,7 @@
 @import './image.css';
 @import './list.css';
 @import './table-interaction.css';
+@import './version-history-panel.css';
 
 :root {
   /* Semantic tokens - light */

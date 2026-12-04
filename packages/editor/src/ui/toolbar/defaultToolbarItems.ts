@@ -2,7 +2,7 @@ import { ToolbarItemType } from './ToolbarRegistry'
 import { EditorCore } from '../../core/EditorCore'
 import { InsertImageDialog } from './dialogs/insert-image-dialog'
 import { InsertLinkDialog } from './dialogs/insert-link-dialog'
-import { VersionHistoryDialog } from './dialogs/version-history-dialog'
+import { VersionHistoryPanel } from '../panels/version-history-panel'
 import { resolveEditorI18n } from '../../i18n'
 import type { EditorI18n } from '../../i18n'
 import {
@@ -61,7 +61,7 @@ export function buildDefaultToolbarItems(
         label: t.versionHistory,
         icon: 'fileText',
         onExecute: (core: EditorCore) => {
-          new VersionHistoryDialog(core, i18n.dialogs.versionHistory, i18n.locale).show()
+          new VersionHistoryPanel(core, i18n.dialogs.versionHistory, i18n.locale).open()
         },
       },
     ],

@@ -331,8 +331,8 @@ async function openBlockHandleMenuForParagraph(page: Page, paragraphText: string
   return menu
 }
 
-// F7/F8：单击单元格只进入编辑态；选中单元格文本后才显示表格工具栏。
-// 点击位置取单元格文字中部（宽度 60%），避开覆盖在格子左侧的 in-cell 块手柄。
+// 光标进入单元格即显示完整表格工具栏（含行列操作）；点击位置取单元格文字中部（宽度 60%），
+// 避开覆盖在格子左侧的 in-cell 块手柄。
 async function selectCellText(page: Page, cellText: string) {
   const cell = page.locator('.ProseMirror table td', { hasText: cellText }).first()
   await cell.scrollIntoViewIfNeeded()
@@ -914,8 +914,8 @@ describe('regression e2e (H2)', () => {
     await waitForVisible(table)
     const rowCountBefore = await page.locator('.ProseMirror table tr').count()
 
-    // F7/F8 分层：文本选区只出文本格式项，行操作属表格结构项需 CellSelection
-    //（真实路径：点击单元格 + Shift+点击邻格）
+    // 完整表格工具栏：行操作等结构项在单元格编辑态也可见（2026-12-04 契约），
+    // 真实路径：点击单元格 + Shift+点击邻格形成 CellSelection 后执行行操作。
     const firstCell = page.locator('.ProseMirror table td', { hasText: '张三' }).first()
     await firstCell.scrollIntoViewIfNeeded()
     const fbox = await firstCell.boundingBox()
@@ -1502,7 +1502,7 @@ describe('regression e2e (H2)', () => {
 
     const cell = page.locator('.ProseMirror table td', { hasText: '张三' }).first()
     await waitForVisible(cell)
-    // F8：选中文本后表格工具栏出现
+    // 单元格内即显示完整表格工具栏
     await selectCellText(page, '张三')
     await page.waitForTimeout(120)
     const tableMenu = page.locator('.table-bubble-menu')

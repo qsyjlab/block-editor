@@ -19,7 +19,6 @@ export class TableBubbleMenu {
   private currentTable: HTMLElement | null = null
   private rafId: number | null = null
   private suppressHideUntil = 0
-  private lastSelectionModeLayer: 'text' | 'cell' | null = null
 
   constructor(editorCore: EditorCore, overlayContainer?: HTMLElement) {
     this.editorCore = editorCore
@@ -139,19 +138,10 @@ export class TableBubbleMenu {
     return false
   }
 
-  /** F8：文本选区隐藏表格结构控件（对齐飞书：单元格内选文字只出文本格式） */
-  private applySelectionModeLayer() {
-    const selection = this.editorCore.editor.state.selection
-    const textOnly = !isCellSelection(selection)
-    const key = textOnly ? 'text' : 'cell'
-    if (this.lastSelectionModeLayer === key) return
-    this.lastSelectionModeLayer = key
-    this.element.querySelectorAll<HTMLElement>('[data-be-table-only]').forEach((el) => {
-      el.style.display = textOnly ? 'none' : ''
-    })
-  }
+  /** 表格工具栏始终展示完整表格能力（行列操作/合并/背景等），不再按选区类型隐藏。 */
 
-  private isToolbarInteracting(): boolean {    if (Date.now() < this.suppressHideUntil) return true
+  private isToolbarInteracting(): boolean {
+    if (Date.now() < this.suppressHideUntil) return true
     if (this.element.contains(document.activeElement)) return true
     if (this.element.querySelector('.toolbar-dropdown-wrapper.open')) return true
     if (this.element.querySelector('.color-picker-dropdown')) return true
@@ -231,7 +221,6 @@ export class TableBubbleMenu {
     }
 
     this.setTableMode()
-    this.applySelectionModeLayer()
 
     if (this.currentTable !== tableEl || !this.isOpen) {
       this.currentTable = tableEl

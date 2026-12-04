@@ -53,7 +53,7 @@
   transform-origin: center;
   transition:
     background-color 0.12s ease,
-    transform 0.12s ease;
+    transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 /* 4px 圆点太难点中：用伪元素把命中热区扩到 14px */
@@ -83,14 +83,35 @@
   box-shadow: 0 2px 8px color-mix(in srgb, var(--be-table-chrome-accent) 38%, transparent);
   pointer-events: auto;
   cursor: pointer;
+  animation: be-table-chrome-pop 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
   transition:
     transform 0.12s ease,
     filter 0.12s ease;
 }
 
+/* 18px 视觉尺寸保留 30px 命中区 */
+.be-table-chrome__insert::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+}
+
+@keyframes be-table-chrome-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .be-table-chrome__insert svg {
-  width: 18px;
-  height: 18px;
+  width: 10px;
+  height: 10px;
 }
 
 .be-table-chrome__insert:hover {

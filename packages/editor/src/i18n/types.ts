@@ -113,45 +113,26 @@ export interface InsertImageDialogI18n {
   uploadSupport: string
 }
 
-export interface VersionHistoryDialogI18n {
-  title: string
-  subtitle: string
-  closeDialogAriaLabel: string
-  tips: string
-  saveSnapshot: string
-  manualSnapshotLabel: string
+export interface VersionHistoryPanelI18n {
+  panelTitle: string
+  closeAriaLabel: string
+  today: string
+  yesterday: string
+  createdDocument: string
+  editedDocument: string
   noSnapshots: string
-  sourceAuto: string
-  sourceManual: string
-  sourceRestore: string
-  viewChanges: string
-  collapse: string
-  restoreToThis: string
+  previewUnavailable: string
+  returnToThisVersion: string
   restoreConfirm: string
-  restoreCompareTip: (previousLabel: string) => string
-  noChanges: string
-  fullDiff: string
-  detailUnavailable: string
-  completeDiffTitle: string
-  oldLine: string
-  newLine: string
-  oldVersion: string
-  blankBase: string
-  selectSnapshotDetail: string
-  diffView: string
-  blameView: string
-  blankBaseline: string
-  diffSummary: (baseLabel: string, added: number, deleted: number, modified: number) => string
-  noDiff: string
-  noBlameLines: string
-  fullDiffHeader: (baseLabel: string) => string
-  fullDiffSubtitle: (currentLabel: string, baseLabel: string, timeText: string) => string
+  editRecord: (index: number, total: number) => string
+  previousVersion: string
+  nextVersion: string
 }
 
 export interface DialogI18n {
   insertLink: InsertLinkDialogI18n
   insertImage: InsertImageDialogI18n
-  versionHistory: VersionHistoryDialogI18n
+  versionHistory: VersionHistoryPanelI18n
 }
 
 export interface CommentPanelI18n {
