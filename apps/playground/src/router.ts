@@ -35,6 +35,7 @@ export const SCENE_KEYS = [
   'custom-drawer-modules',
   'external-document',
   'large-doc',
+  'documents',
   'behavior-benchmark',
   'regression',
 ] as const
