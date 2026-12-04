@@ -45,6 +45,8 @@ interface DragState {
   startX: number
   startY: number
   moved: boolean
+  /** select = 沿功能条拖拽批量选中；reorder = 拖动已选中的行/列重排 */
+  mode: 'select' | 'reorder'
 }
 
 /**
@@ -63,6 +65,7 @@ export class TableInteractionController {
   private drag: DragState | null = null
   private dragContext: TableContext | null = null
   private dragTarget: number | null = null
+  private dragCurrent: number | null = null
   private armedInsert: TableBoundaryHit | null = null
   private suppressClick = false
   private pendingPointer: MouseEvent | null = null
@@ -332,9 +335,24 @@ export class TableInteractionController {
       event.shiftKey &&
       existing?.table === ctx.table &&
       (axis === 'column' ? existing.column : existing.row)
+    const insideExisting =
+      Boolean(
+        existing &&
+        existing.table === ctx.table &&
+        (axis === 'column' ? existing.column : existing.row),
+      ) &&
+      (axis === 'column'
+        ? index >= existing!.rect.left && index < existing!.rect.right
+        : index >= existing!.rect.top && index < existing!.rect.bottom)
+
+    let mode: 'select' | 'reorder' = 'select'
+    let anchor = index
     if (extendsAxis && existing) {
-      const from = axis === 'column' ? existing.rect.left : existing.rect.top
-      selectAxisRange(this.view, ctx, axis, from, index)
+      anchor = axis === 'column' ? existing.rect.left : existing.rect.top
+      selectAxisRange(this.view, ctx, axis, anchor, index)
+    } else if (insideExisting) {
+      // 已选中的行/列：按住拖动 = 重排；未选中：拖动 = 批量选中
+      mode = 'reorder'
     } else {
       selectAxisRange(this.view, ctx, axis, index, index)
     }
@@ -343,13 +361,15 @@ export class TableInteractionController {
     this.drag = {
       table: ctx.table,
       axis,
-      from: index,
+      from: anchor,
       startX: event.clientX,
       startY: event.clientY,
       moved: false,
+      mode,
     }
     this.dragContext = ctx
     this.dragTarget = null
+    this.dragCurrent = index
   }
 
   private updateDrag(event: MouseEvent) {
@@ -360,15 +380,24 @@ export class TableInteractionController {
       drag.axis === 'column'
         ? Math.abs(event.clientX - drag.startX)
         : Math.abs(event.clientY - drag.startY)
-    if (!drag.moved && distance < REORDER_THRESHOLD) return
+    const threshold = drag.mode === 'select' ? 3 : REORDER_THRESHOLD
+    if (!drag.moved && distance < threshold) return
 
     const ctx = resolveTableContext(this.view, drag.table)
     if (!ctx) return
     drag.moved = true
     this.dragContext = ctx
 
-    const bounds = drag.axis === 'column' ? ctx.columnBoundaries : ctx.rowBoundaries
     const coord = drag.axis === 'column' ? event.clientX : event.clientY
+    if (drag.mode === 'select') {
+      const index = axisIndexOf(ctx, drag.axis, coord)
+      if (index === this.dragCurrent) return
+      this.dragCurrent = index
+      selectAxisRange(this.view, ctx, drag.axis, drag.from, index)
+      return
+    }
+
+    const bounds = drag.axis === 'column' ? ctx.columnBoundaries : ctx.rowBoundaries
     let target = 0
     for (let index = 0; index < bounds.length - 1; index += 1) {
       const center = (bounds[index] + bounds[index + 1]) / 2
@@ -417,8 +446,11 @@ export class TableInteractionController {
     this.drag = null
     this.dragContext = null
     this.dragTarget = null
+    this.dragCurrent = null
     this.chrome.hideReorderLine()
 
+    // 批量选中模式松手即完成，不做重排
+    if (drag.mode === 'select') return
     if (!drag.moved || !ctx || target === null) return
     const limit = drag.axis === 'column' ? ctx.map.width - 1 : ctx.map.height - 1
     const to = Math.max(0, Math.min(limit, target))

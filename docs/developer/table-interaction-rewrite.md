@@ -225,8 +225,9 @@ type TableChromeState =
 - 悬停圆点/`+`：同时显示贯穿表格的蓝色插入预览线（列 = 竖线，行 = 横线）；
 - 点击圆点或 `+`：在该网格线插入行/列（`TableMap` 语义，支持合并单元格），光标/选区保持不变；
 - 点击上/左功能条：选中整列/整行，列头/行头显示蓝色条，整行整列淡蓝蒙层；
+- 沿功能条拖动：批量选中连续多行/多列；拖动已选中的行列蓝条：重排行/列；
 - Shift + 点击：扩展到多行/多列；
-- 拖动功能条 ≥6px：重排行/列（保留 BHI-015 能力），拖动时显示落点指示线；
+- 拖动列边界调整列宽时，功能条/圆点/插入点实时跟随新的列宽；
 - 滚动 / resize / 模态 / 失焦：立即收起悬停层；行列选中蓝条随滚动重定位；
 - 文档内容变化导致表格位移（输入、协同、图片加载）时，悬停层按最后一次指针位置重新解析并跟随表格，不会停留在旧坐标；
 - 圆点 hover：变主题色并放大 1.6 倍（对齐飞书）；
@@ -246,6 +247,8 @@ type TableChromeState =
   - `types.ts`
 - 新增 `styles/table-interaction.css` 并由 `styles/index.css` 引入；
 - 表格基础样式对齐飞书：1px 外框 + 1px `#dee0e3` 内网格、表头透明、`border-collapse: separate`、行高约 41px；
+- 表格为固定列宽（默认 100px/列，`table { width: auto }`），不再默认占满内容宽度；
+- 全局块手柄尺寸从 64×30 缩小到 38×24（表级/单元格手柄一致）；
 - `block-handle.ts` 删除全部旧表格边缘逻辑（trigger layer / insert dot / axis zone / insert tooltip / 行列热区选中条），文件从 4301 行降至约 2600 行；
 - `styles/index.css` 删除对应旧样式；
 - 新增 e2e：H4.19（列插入）、H4.20（行插入）、H4.21（点击功能条选列/行）、H4.22（Shift 多选列）、H4.23（功能条拖拽重排）。
@@ -261,7 +264,7 @@ type TableChromeState =
 
 ## 13. 几何与命中细节（v3）
 
-- 边界来源：`TableMap` 决定行列数；首行单元格的 `colspan` 与每个 `<tr>` 首格的 `rowspan` 用于把 DOM 宽度/高度均分到被合并的网格线，缺失边界用相邻值插值。
+- 边界来源：`TableMap` 决定行列数；列边界只依赖首行 DOM 单元格（`colSpan` 决定合并跨度、宽度均分），行边界直接用 `<tr>` 的 top/bottom。列宽拖拽过程中 `posAtDOM` 偏移会失效，不能再依赖 `TableMap.findCell` 映射。
 - 圆点圆心：列 = `(boundaryX, table.top - 14)`；行 = `(table.left - 14, boundaryY)`；视觉 4px，命中热区 14px。
 - 功能条：上 `table.top-10..table.top`，左 `table.left-10..table.left`；悬停时高亮当前列/行对应的条段。
 - `+` 位置：列 = 边界 x、位于功能条外侧正上方（底部距功能条 2px）；行 = 左侧功能条外、正对边界 y。`+` 为 32px 蓝色圆形按钮，悬停显示深色 tooltip；
@@ -269,7 +272,8 @@ type TableChromeState =
 - `+` 外围 8px 与边界 ±12px 组成存活区，指针从圆点移动到 `+` 不会收起。
 - 悬停层重定位：每次 `plugin.update` 与 `ResizeObserver` 变化都会 `scheduleHoverResync()`，在 rAF 中用最后一次指针坐标重新 `elementFromPoint` 并刷新功能条/圆点，避免内容撑高后 overlay 停在旧位置。
 - 插入语义：`boundary` 为 0..width / 0..height；`0` 表示第一列/行之前，`width/height` 表示最后之后；直接调用 prosemirror-tables 的 `addColumn/addRow`，合并单元格按库规则扩展跨度。
-- 重排：mousedown 功能条即选中该行/列；移动 ≥6px 进入重排；目标索引按行列中心点计数；mouseup 提交 `moveTableRow/moveTableColumn({select:true})`。
+- 重排：mousedown 已选中的功能条即进入重排；移动 ≥6px 显示落点指示线；目标索引按行列中心点计数；mouseup 提交 `moveTableRow/moveTableColumn({select:true})`。
+- 批量选中：mousedown 未选中的功能条 → 清除旧选中并选中当前行/列；滑动 ≥3px 按 `from..current` 扩展 `CellSelection`，松手保留选区。
 
 ## 14. 已知边界
 

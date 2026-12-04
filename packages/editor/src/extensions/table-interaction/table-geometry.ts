@@ -84,8 +84,8 @@ export function resolveTableContext(
   const map = TableMap.get(node)
   if (map.width <= 0 || map.height <= 0) return null
 
-  const columnBoundaries = buildColumnBoundaries(view, table, map, pos, rect)
-  const rowBoundaries = buildRowBoundaries(view, table, map, pos, rect)
+  const columnBoundaries = buildColumnBoundaries(table, rect, map.width)
+  const rowBoundaries = buildRowBoundaries(table, rect, map.height)
   const firstRow = table.rows[0]
   const firstRowRect = firstRow ? firstRow.getBoundingClientRect() : rect
   const firstColumnWidth =
@@ -104,79 +104,47 @@ export function resolveTableContext(
   }
 }
 
-function buildColumnBoundaries(
-  view: EditorView,
-  table: HTMLTableElement,
-  map: TableMap,
-  tablePos: number,
-  rect: DOMRect,
-): number[] {
-  const count = map.width
+/**
+ * 列边界只依赖首行 DOM 单元格：colSpan 决定合并跨度，宽度均分到网格线。
+ * 列宽拖拽过程中 posAtDOM 的偏移会失效，不能再用 TableMap.findCell 映射。
+ */
+function buildColumnBoundaries(table: HTMLTableElement, rect: DOMRect, count: number): number[] {
   const bounds = new Array<number>(count + 1).fill(Number.NaN)
   bounds[0] = rect.left
   bounds[count] = rect.right
 
   const firstRow = table.rows[0]
   if (firstRow) {
+    let index = 0
     for (const cell of Array.from(firstRow.cells)) {
+      const span = Math.max(1, cell.colSpan)
       const cellRect = cell.getBoundingClientRect()
-      const mapRect = mapRectOfDomCell(view, cell, map, tablePos)
-      if (!mapRect) continue
-      const span = mapRect.right - mapRect.left
-      if (span <= 0) continue
-      bounds[mapRect.left] = cellRect.left
-      bounds[mapRect.right] = cellRect.right
-      for (let step = 1; step < span; step += 1) {
-        bounds[mapRect.left + step] = cellRect.left + (cellRect.width * step) / span
+      if (index > 0) bounds[index] = cellRect.left
+      for (let step = 1; step <= span && index + step <= count; step += 1) {
+        bounds[index + step] = cellRect.left + (cellRect.width * step) / span
       }
+      index += span
     }
   }
 
   return fillMissingBoundaries(bounds, rect.left, rect.right)
 }
 
-function buildRowBoundaries(
-  view: EditorView,
-  table: HTMLTableElement,
-  map: TableMap,
-  tablePos: number,
-  rect: DOMRect,
-): number[] {
-  const count = map.height
+/** 行边界直接用每个 <tr> 的 top/bottom，rowspan 场景下 DOM 行与表格网格行一一对应。 */
+function buildRowBoundaries(table: HTMLTableElement, rect: DOMRect, count: number): number[] {
   const bounds = new Array<number>(count + 1).fill(Number.NaN)
   bounds[0] = rect.top
   bounds[count] = rect.bottom
 
-  for (const row of Array.from(table.rows)) {
-    const cell = row.cells[0]
-    if (!cell) continue
+  const rows = Array.from(table.rows)
+  rows.forEach((row, index) => {
+    if (index >= count) return
     const rowRect = row.getBoundingClientRect()
-    const mapRect = mapRectOfDomCell(view, cell, map, tablePos)
-    if (!mapRect) continue
-    const span = mapRect.bottom - mapRect.top
-    if (span <= 0) continue
-    bounds[mapRect.top] = rowRect.top
-    bounds[mapRect.bottom] = rowRect.bottom
-    for (let step = 1; step < span; step += 1) {
-      bounds[mapRect.top + step] = rowRect.top + (rowRect.height * step) / span
-    }
-  }
+    if (index > 0) bounds[index] = rowRect.top
+    bounds[index + 1] = rowRect.bottom
+  })
 
   return fillMissingBoundaries(bounds, rect.top, rect.bottom)
-}
-
-function mapRectOfDomCell(
-  view: EditorView,
-  cell: HTMLTableCellElement,
-  map: TableMap,
-  tablePos: number,
-): { left: number; right: number; top: number; bottom: number } | null {
-  try {
-    const inside = view.posAtDOM(cell, 0)
-    return map.findCell(inside - (tablePos + 1))
-  } catch {
-    return null
-  }
 }
 
 function fillMissingBoundaries(bounds: number[], start: number, end: number): number[] {

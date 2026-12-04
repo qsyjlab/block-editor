@@ -824,7 +824,8 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  width: 100%;
+  /* 飞书表格为固定列宽（默认 100px/列），不随容器拉伸 */
+  width: auto;
   /* 上边距给表格外侧功能条/插入点留出空间（飞书同样不压住上一段文本） */
   margin: 24px 0 12px;
   border: 1px solid var(--table-border-color);
@@ -839,6 +840,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 
 .ProseMirror td,
 .ProseMirror th {
+  width: 100px;
   min-width: 1em;
   padding: 8px;
   border: 0;
@@ -1608,27 +1610,27 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 
 .be-block-handle {
   width: auto !important;
-  min-width: 48px;
-  height: 28px !important;
-  padding: 0 7px;
-  border-radius: 9px;
+  min-width: 26px;
+  height: 22px !important;
+  padding: 0 5px;
+  border-radius: 7px;
   border: 1px solid color-mix(in srgb, var(--border-color) 90%, #cfd6df);
   background: color-mix(in srgb, var(--paper-bg) 98%, white);
   box-shadow:
     0 1px 2px color-mix(in srgb, var(--text-color) 7%, transparent),
     0 8px 18px -15px color-mix(in srgb, var(--text-color) 38%, transparent);
-  gap: 6px;
+  gap: 4px;
   color: #9ca3af;
   backdrop-filter: blur(8px);
 }
 
 .be-block-handle.be-block-handle--empty {
-  min-width: 28px;
-  width: 28px !important;
-  height: 28px !important;
+  min-width: 22px;
+  width: 22px !important;
+  height: 22px !important;
   padding: 0;
   gap: 0;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 .be-block-handle.be-block-handle--empty .be-block-handle-grip {
@@ -1664,27 +1666,27 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 }
 
 .be-block-handle-type {
-  width: 19px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   color: var(--primary-color);
 }
 
 .be-block-handle-type-text {
-  font-size: 10px;
+  font-size: 8px;
   line-height: 1;
   font-weight: 800;
   letter-spacing: -0.04em;
 }
 
 .be-block-handle-grip {
-  width: 11px;
-  height: 18px;
+  width: 8px;
+  height: 14px;
   color: #9aa1ab;
 }
 
 .be-block-handle-grip svg {
-  width: 10px;
-  height: 14px;
+  width: 8px;
+  height: 11px;
 }
 
 .be-block-handle:hover,

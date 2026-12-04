@@ -634,3 +634,15 @@
   - `table-interaction.css`：32px 蓝色圆形按钮、2px 插入线、深色 tooltip（含箭头）；
   - i18n：toolbar 新增 `insertRow/insertColumn`（插入行/插入列），`EditorCore` 改为传入。
 - 验证：真实浏览器截图对比一致；e2e H4.20 增加圆形按钮/tooltip/插入线断言；H2.3、H3.11、H3.14、H4.19~H4.23 全绿。
+
+### 2026-12-04 功能条批量选中 / 列宽跟随 / 手柄缩小 / 固定列宽
+
+- 任务ID：BHI-TABLE-V3-AXIS-BATCH
+- 状态变更：doing -> review
+- 问题与修复：
+  1. 功能条拖动只能重排、不能批量选中 → 未选中的行/列拖动 = 批量选中（≥3px 扩展 CellSelection）；已选中的行/列蓝条拖动 = 重排（≥6px）；
+  2. 列宽拖拽时功能条/圆点不跟随 → 根因是 resize 过程中 `posAtDOM` 偏移失效，`TableMap.findCell` 抛 `No cell with offset`；改为列边界只依赖首行 DOM 单元格 rect + `colSpan`，行边界用 `<tr>` rect，不再依赖 `findCell`；
+  3. 表级/单元格手柄过大（64×30）→ 38×24，图标/间距/圆角同步缩小（`index.css` + `components.css`）；
+  4. 表格默认占满内容宽度 → 固定列宽 100px（`table { width: auto }` + 单元格 `width: 100px`）。
+- 测试同步：新增 H4.24（沿功能条拖动批量选列）、H4.25（列宽拖拽时功能条/圆点跟随）；H4.23 改为先点击选中再拖动重排。
+- 验证：H2.3 / H3.11 / H3.14 / H4.19~H4.25 全绿；真实浏览器验证列宽拖动 100→151 时 dots 与 band 实时变化。

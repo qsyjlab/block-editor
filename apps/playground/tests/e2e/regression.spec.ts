@@ -2650,6 +2650,8 @@ describe('regression e2e (H2)', () => {
 
     await page.mouse.move(box.x - 5, sourceRow.y + sourceRow.height / 2)
     await waitForVisible(page.locator('.be-table-chrome__band--left'))
+    // 先点击选中该行（对齐飞书：拖动已选中的行头条 = 重排）
+    await page.mouse.click(box.x - 5, sourceRow.y + sourceRow.height / 2)
     await page.mouse.down()
     await page.mouse.move(box.x - 5, targetRow.y + targetRow.height / 2, { steps: 10 })
     await expect
@@ -2669,6 +2671,87 @@ describe('regression e2e (H2)', () => {
         timeout: 3000,
       })
       .toBe(true)
+
+    await page.close()
+  })
+
+  test('H4.24 表格批量选择：沿功能条拖动选中多列，且不触发重排', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-axis-batch-select')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('Cannot resolve table box')
+    const rowCount = await table.locator('tr').count()
+    const header = table.locator('tr').first().locator('td, th')
+    const c1 = await header.nth(0).boundingBox()
+    const c3 = await header.nth(2).boundingBox()
+    if (!c1 || !c3) throw new Error('Cannot resolve header cells')
+
+    await page.mouse.move(c1.x + c1.width / 2, box.y - 5)
+    await waitForVisible(page.locator('.be-table-chrome__band--top'))
+    await page.mouse.down()
+    await page.mouse.move(c3.x + c3.width / 2, box.y - 5, { steps: 10 })
+    await page.waitForTimeout(200)
+
+    const selectedCells = page.locator('.ProseMirror td.selectedCell, .ProseMirror th.selectedCell')
+    await expect.poll(async () => await selectedCells.count(), { timeout: 4000 }).toBe(rowCount * 3)
+    expect(await page.locator('.be-table-chrome__reorder-line').isVisible()).toBe(false)
+    expect(await page.locator('.be-table-chrome__selection--column').isVisible()).toBe(true)
+
+    await page.mouse.up()
+    await expect.poll(async () => await selectedCells.count(), { timeout: 4000 }).toBe(rowCount * 3)
+
+    await page.close()
+  })
+
+  test('H4.25 列宽拖拽：表格功能条与圆点跟随列宽变化', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-column-resize-chrome')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('Cannot resolve table box')
+    const firstCell = await table.locator('tr').first().locator('td, th').first().boundingBox()
+    if (!firstCell) throw new Error('Cannot resolve first cell')
+
+    await page.mouse.move(box.x + 40, box.y + 30)
+    await waitForVisible(page.locator('.be-table-chrome__band--top'))
+    const readMetrics = () =>
+      page.evaluate(() => {
+        const tableEl = document.querySelector('.ProseMirror table') as HTMLTableElement
+        const band = document.querySelector('.be-table-chrome__band--top') as HTMLElement
+        const dots = Array.from(
+          document.querySelectorAll('.be-table-chrome__dot[data-axis="column"]'),
+        ).map((dot) => Math.round(dot.getBoundingClientRect().x))
+        return {
+          tableWidth: Math.round(tableEl.getBoundingClientRect().width),
+          cells: Array.from(tableEl.rows[0].cells).map((cell) =>
+            Math.round(cell.getBoundingClientRect().width),
+          ),
+          bandWidth: Math.round(band.getBoundingClientRect().width),
+          dots,
+        }
+      })
+
+    const before = await readMetrics()
+    await page.mouse.move(firstCell.x + firstCell.width - 1, firstCell.y + firstCell.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(firstCell.x + firstCell.width + 50, firstCell.y + firstCell.height / 2, {
+      steps: 8,
+    })
+    await page.waitForTimeout(250)
+    const during = await readMetrics()
+    await page.mouse.up()
+    await page.waitForTimeout(250)
+
+    expect(during.cells[0]).toBeGreaterThan(before.cells[0])
+    expect(during.bandWidth).toBeGreaterThan(before.bandWidth + 30)
+    expect(during.dots[1]).toBeGreaterThan(before.dots[1] + 20)
 
     await page.close()
   })
