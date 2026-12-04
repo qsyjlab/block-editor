@@ -1,6 +1,5 @@
 import { Extension } from '@tiptap/core'
-import { NodeSelection, Plugin, PluginKey, TextSelection, type Selection } from 'prosemirror-state'
-import { CellSelection, TableMap, cellAround, moveTableRow, moveTableColumn } from 'prosemirror-tables'
+import { NodeSelection, Plugin, PluginKey, TextSelection } from 'prosemirror-state'
 import { isCellSelection } from '../ui/menus/table-selection'
 import { EditorView } from 'prosemirror-view'
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom'
@@ -46,17 +45,6 @@ type BlockHandleMenuItem = BlockHandleFeatureItem & {
   icon: string
   action: () => void
   danger?: boolean
-}
-
-type TableInsertIntent = {
-  kind: 'row' | 'column'
-  placement: 'before' | 'after'
-  table: HTMLTableElement
-  cell: HTMLElement
-  lineX: number
-  lineY: number
-  /** TableMap 行/列索引，避免 DOM rowIndex 与文档结构不一致。 */
-  mapIndex: number
 }
 
 export const BlockHandle = Extension.create<BlockHandleOptions>({
@@ -116,29 +104,6 @@ class BlockHandleView {
   private menu: HTMLElement
   private menuAnchorEl: HTMLElement
   private dropIndicator: HTMLElement
-  private tableInsertButton: HTMLButtonElement
-  private tableInsertIndicator: HTMLElement
-  private tableInsertTooltip: HTMLElement
-  private tableColumnTriggerLayer: HTMLElement
-  private tableRowTriggerLayer: HTMLElement
-  private tableInsertIntent: TableInsertIntent | null = null
-  private activeTriggerTable: HTMLTableElement | null = null
-  private activeTriggerRectKey = ''
-  private highlightedInsertCells: HTMLElement[] = []
-  private highlightedAxisCells: HTMLElement[] = []
-  private tableColumnAxisBar: HTMLElement
-  private tableRowAxisBar: HTMLElement
-  private axisChromeCleanup: (() => void) | null = null
-  private axisChromeTable: HTMLTableElement | null = null
-  private activeAxisSelection: {
-    table: HTMLTableElement
-    axis: 'row' | 'column'
-    index: number
-  } | null = null
-  private axisBarHoverPreview = false
-  private suppressEditorPointerUntil = 0
-  private readonly columnRegionClass = 'be-table-column-region-selected'
-  private readonly rowRegionClass = 'be-table-row-region-selected'
   private currentBlockPos: number | null = null
   private editor: any // Tiptap editor instance
   private hideTimer: any = null
@@ -214,65 +179,8 @@ class BlockHandleView {
     })
     document.body.appendChild(this.dropIndicator)
 
-    this.tableInsertButton = document.createElement('button')
-    this.tableInsertButton.type = 'button'
-    this.tableInsertButton.className = 'be-table-insert-control'
-    this.tableInsertButton.innerHTML =
-      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
-    this.tableInsertButton.style.display = 'none'
-    this.tableInsertButton.addEventListener('mousedown', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-    })
-    this.tableInsertButton.addEventListener('click', this.handleTableInsertClick)
-    document.body.appendChild(this.tableInsertButton)
-
-    this.tableInsertIndicator = document.createElement('div')
-    this.tableInsertIndicator.className = 'be-table-insert-indicator'
-    this.tableInsertIndicator.style.display = 'none'
-    document.body.appendChild(this.tableInsertIndicator)
-
-    this.tableInsertTooltip = document.createElement('div')
-    this.tableInsertTooltip.className = 'be-table-insert-tooltip'
-    this.tableInsertTooltip.style.display = 'none'
-    document.body.appendChild(this.tableInsertTooltip)
-
-    this.tableColumnTriggerLayer = document.createElement('div')
-    this.tableColumnTriggerLayer.className =
-      'be-table-trigger-layer be-table-trigger-layer--columns'
-    this.tableColumnTriggerLayer.style.display = 'none'
-    this.tableColumnTriggerLayer.addEventListener('mousemove', this.handleTableTriggerMove)
-    this.tableColumnTriggerLayer.addEventListener(
-      'mousedown',
-      this.handleTableTriggerMouseDown,
-      true,
-    )
-    this.tableColumnTriggerLayer.addEventListener('click', this.handleTableTriggerClick, true)
-    document.body.appendChild(this.tableColumnTriggerLayer)
-
-    this.tableRowTriggerLayer = document.createElement('div')
-    this.tableRowTriggerLayer.className = 'be-table-trigger-layer be-table-trigger-layer--rows'
-    this.tableRowTriggerLayer.style.display = 'none'
-    this.tableRowTriggerLayer.addEventListener('mousemove', this.handleTableTriggerMove)
-    this.tableRowTriggerLayer.addEventListener('mousedown', this.handleTableTriggerMouseDown, true)
-    this.tableRowTriggerLayer.addEventListener('click', this.handleTableTriggerClick, true)
-    document.body.appendChild(this.tableRowTriggerLayer)
-
-    this.tableColumnAxisBar = document.createElement('div')
-    this.tableColumnAxisBar.className = 'be-table-column-selection-bar'
-    this.tableColumnAxisBar.style.display = 'none'
-    this.tableColumnAxisBar.setAttribute('aria-hidden', 'true')
-    document.body.appendChild(this.tableColumnAxisBar)
-
-    this.tableRowAxisBar = document.createElement('div')
-    this.tableRowAxisBar.className = 'be-table-row-selection-bar'
-    this.tableRowAxisBar.style.display = 'none'
-    this.tableRowAxisBar.setAttribute('aria-hidden', 'true')
-    document.body.appendChild(this.tableRowAxisBar)
-
     this.editor?.on?.('selectionUpdate', () => {
       if (this.isTableBlockSelected()) {
-        this.syncTableChromeFromEditor()
         this.showTableBlockHandleFromSelection()
         return
       }
@@ -282,18 +190,12 @@ class BlockHandleView {
           .forEach((el) => el.classList.remove('be-table-selected'))
         this.clearStaleTableHoverState()
       }
-      this.syncTableChromeFromEditor()
       this.refreshCellBlockHandleFromSelection()
-    })
-    this.editor?.on?.('focus', () => {
-      this.syncTableChromeFromEditor()
     })
     this.editor?.on?.('blur', () => {
       this.hoveredTableDom = null
       this.lastTablePointer = null
       this.hideTableBlockHandle()
-      this.hideTableInsertAffordance()
-      this.clearAxisHoverHighlight()
     })
 
     // Hover effect
@@ -429,9 +331,6 @@ class BlockHandleView {
     document.addEventListener('drop', this.handleDrop, true)
     document.addEventListener('mousedown', this.handleGlobalPointerDown, true)
     document.addEventListener('keydown', this.handleKeyDown)
-    document.addEventListener('mousedown', this.handleSuppressEditorPointer, true)
-    document.addEventListener('click', this.handleSuppressEditorPointer, true)
-    document.addEventListener('mouseup', this.handleSuppressEditorPointer, true)
     document.addEventListener('mousemove', this.handlePointerTrackMove, true)
     document.addEventListener('mouseup', this.handlePointerTrackEnd, true)
     window.addEventListener('blur', this.handlePointerTrackEnd)
@@ -467,9 +366,7 @@ class BlockHandleView {
 
   private isTableChromeTarget(target: Node | null) {
     return Boolean(
-      (target as HTMLElement | null)?.closest?.(
-        '.be-table-trigger-layer, .be-table-axis-zone, .be-table-insert-dot, .be-table-column-selection-bar, .be-table-row-selection-bar, .be-table-insert-control, .be-table-insert-indicator, .be-table-insert-tooltip, .be-block-handle--table-block',
-      ),
+      (target as HTMLElement | null)?.closest?.('.be-table-chrome, .be-block-handle--table-block'),
     )
   }
 
@@ -983,69 +880,6 @@ class BlockHandleView {
     }
   }
 
-  private isAxisZoneElement(zone: HTMLElement) {
-    return (
-      zone.classList.contains('be-table-axis-zone') &&
-      (zone.parentElement === this.tableColumnTriggerLayer ||
-        zone.parentElement === this.tableRowTriggerLayer)
-    )
-  }
-
-  private activateTableAxisSelection(
-    table: HTMLTableElement,
-    axis: 'row' | 'column',
-    index: number,
-    event: MouseEvent,
-    zone?: HTMLElement | null,
-  ) {
-    this.hideMenu()
-    this.hideActiveTableInsertAffordance()
-    this.stripTableBlockSelectionVisual()
-    this.hideHandleImmediately()
-    this.clearAxisHoverHighlight()
-    // 选中类等 chrome 修改是外部 DOM 变更，PM DOMObserver 会把它误判为
-    // 内容编辑并反向重置选区（readDOMChange）。激活期间暂停 observer。
-    const view = this.editorView
-    const observer = (view as unknown as { domObserver?: { stop(): void; start(): void } }).domObserver
-    observer?.stop()
-    try {
-      this.selectTableAxis(table, axis, index, event.clientX, event.clientY)
-      if (zone) {
-        zone.classList.add('is-axis-active')
-      }
-    } finally {
-      observer?.start()
-    }
-  }
-
-  private activateTableAxisFromZone(zone: HTMLElement, event: MouseEvent) {
-    const table =
-      this.activeTriggerTable ??
-      this.hoveredTableDom ??
-      this.getFocusedTableDom() ??
-      this.getTableFromPoint(event.clientX, event.clientY, zone)
-    if (!table) {
-      return
-    }
-    if (!this.editorView.dom.contains(table)) {
-      return
-    }
-
-    const axis = zone.dataset.axis === 'row' ? 'row' : 'column'
-    const index = Number(zone.dataset.index || 0)
-    this.activateTableAxisSelection(table, axis, index, event, zone)
-  }
-
-  handleSuppressEditorPointer = (event: MouseEvent) => {
-    if (Date.now() > this.suppressEditorPointerUntil) return
-    const target = event.target as Node
-    if (!this.editorView.dom.contains(target)) return
-    if (this.isTableChromeTarget(target)) return
-    event.preventDefault()
-    event.stopPropagation()
-    event.stopImmediatePropagation()
-  }
-
   /** Esc：关闭块菜单；若表格处于整表/单元格选中态则同时取消选中（对齐飞书 Esc 行为）。 */
   handleKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return
@@ -1075,8 +909,6 @@ class BlockHandleView {
       this.hideTableBlockHandle()
       this.hoveredTableDom = null
       this.lastTablePointer = null
-      this.hideTableChromeLayers()
-      this.hideTableInsertAffordance()
       this.editor.commands.setInteractionMode?.('edit')
     }
   }
@@ -1097,7 +929,6 @@ class BlockHandleView {
       this.hideTableBlockHandle()
       this.hoveredTableDom = null
       this.lastTablePointer = null
-      this.hideTableChromeLayers()
     }
   }
 
@@ -1105,7 +936,6 @@ class BlockHandleView {
     if (this.menu.style.display !== 'none') {
       this.hideMenu()
     }
-    this.ensureTableChromeForActiveTable()
     const table = this.hoveredTableDom
     if (table && this.tableBlockHandlePos !== null) {
       this.showTableNodeHandle(this.tableBlockHandlePos, table)
@@ -1308,28 +1138,6 @@ class BlockHandleView {
     this.tableBlockHandleEl.style.pointerEvents = 'none'
   }
 
-  private hideTableChromeLayers() {
-    this.tableColumnTriggerLayer.style.display = 'none'
-    this.tableRowTriggerLayer.style.display = 'none'
-    this.tableColumnTriggerLayer.classList.remove('is-table-chrome-active')
-    this.tableRowTriggerLayer.classList.remove('is-table-chrome-active')
-    this.activeTriggerTable = null
-    this.activeTriggerRectKey = ''
-  }
-
-  private hideTableInsertAffordance() {
-    this.tableInsertIntent = null
-    this.hideTableInsertControlsOnly()
-    this.hideTableChromeLayers()
-    this.clearTableInsertHighlight()
-  }
-
-  private getFocusedTableDom(): HTMLTableElement | null {
-    const tableInfo = this.getTableInfoFromDocPos(this.editorView.state.selection.from)
-    if (!tableInfo) return null
-    return this.getTableDomFromDocPos(tableInfo.pos)
-  }
-
   // ---------------------------------------------------------------------------
   // 表格交互分层（.be-block-handle 药丸；已废弃九宫格 .be-table-handle）
   //
@@ -1400,20 +1208,6 @@ class BlockHandleView {
     clientY: number,
     target: HTMLElement | null,
   ): HTMLTableElement | null {
-    if (
-      target?.closest(
-        '.be-table-trigger-layer, .be-table-column-selection-bar, .be-table-row-selection-bar, .be-table-insert-control, .be-table-insert-indicator, .be-table-insert-tooltip, .be-table-axis-zone, .be-table-insert-dot',
-      )
-    ) {
-      const candidate =
-        this.activeTriggerTable ??
-        this.hoveredTableDom ??
-        this.getTableFromPoint(clientX, clientY, target)
-      if (candidate && this.isPointerOverTableBounds(candidate, clientX, clientY)) {
-        return candidate
-      }
-      return null
-    }
     const fromTarget =
       (target?.closest('table') as HTMLTableElement | null) ||
       this.getTableFromPoint(clientX, clientY, target)
@@ -1428,20 +1222,11 @@ class BlockHandleView {
     return null
   }
 
-  private ensureTableChromeForActiveTable() {
-    const table = this.getActiveTableChromeDom()
-    if (!table || !this.canShowTableChrome(table)) {
-      this.hideTableChromeLayers()
-      return
-    }
-    this.showTableTriggerLayers(table)
-  }
-
   private syncTableHoverChrome(
     clientX: number,
     clientY: number,
     target: HTMLElement | null,
-    event?: MouseEvent,
+    _event?: MouseEvent,
   ) {
     const table = this.resolveHoveredTable(clientX, clientY, target)
 
@@ -1456,17 +1241,7 @@ class BlockHandleView {
     const activeTable = this.getActiveTableChromeDom()
     if (!activeTable || !this.canShowTableChrome(activeTable)) {
       this.hideTableBlockHandle()
-      if (!activeTable) {
-        this.hideTableChromeLayers()
-        this.hideActiveTableInsertAffordance()
-      }
       return
-    }
-
-    this.ensureTableChromeForActiveTable()
-
-    if (event) {
-      this.updateTableInsertAffordance(event, target)
     }
 
     const tablePos = this.getTableDocPosForDom(activeTable)
@@ -1482,7 +1257,8 @@ class BlockHandleView {
       return
     }
 
-    if (this.shouldSuppressCellHandleForTableInsert(activeTable, clientX, clientY, target)) {
+    // 指针在表格外围 chrome（功能条/圆点/插入按钮）上时，把热区让给表格交互。
+    if (target?.closest('.be-table-chrome')) {
       this.hideHandleImmediately()
       return
     }
@@ -1495,46 +1271,6 @@ class BlockHandleView {
     }
   }
 
-  /** 插入列/行 UI 激活时不再显示单元格 handle，避免沿插入线移动时 handle 漂移。 */
-  private shouldSuppressCellHandleForTableInsert(
-    table: HTMLTableElement,
-    clientX: number,
-    clientY: number,
-    target: HTMLElement | null,
-  ) {
-    if (
-      target?.closest(
-        '.be-table-insert-dot, .be-table-insert-control, .be-table-insert-indicator, .be-table-insert-tooltip, .be-table-column-selection-bar, .be-table-row-selection-bar, .be-table-axis-zone',
-      )
-    ) {
-      return true
-    }
-
-    const intent = this.tableInsertIntent
-    if (intent?.table === table) {
-      const tableRect = table.getBoundingClientRect()
-      const lineBand = 14
-      if (intent.kind === 'column') {
-        if (
-          Math.abs(clientX - intent.lineX) <= lineBand &&
-          clientY >= tableRect.top - 6 &&
-          clientY <= tableRect.bottom + 6
-        ) {
-          return true
-        }
-      } else if (
-        Math.abs(clientY - intent.lineY) <= lineBand &&
-        clientX >= tableRect.left - 6 &&
-        clientX <= tableRect.right + 6
-      ) {
-        return true
-      }
-    }
-
-    const probe = { clientX, clientY } as MouseEvent
-    return Boolean(this.getTableInsertTrigger(probe, target, table))
-  }
-
   /** 解析当前指针所在的 td/th（含左侧 gutter、表头行、单元格正文）。 */
   private resolveHoveredTableCell(
     table: HTMLTableElement,
@@ -1542,11 +1278,7 @@ class BlockHandleView {
     clientY: number,
     target: HTMLElement | null,
   ): HTMLTableCellElement | null {
-    if (
-      target?.closest(
-        '.be-table-insert-dot, .be-table-insert-control, .be-table-insert-indicator, .be-table-insert-tooltip',
-      )
-    ) {
+    if (target?.closest('.be-table-chrome')) {
       return null
     }
 
@@ -1726,191 +1458,13 @@ class BlockHandleView {
     return this.getVisualBlockFromDomTarget(target && cell.contains(target) ? target : cell)
   }
 
-  private updateTableInsertAffordance(event: MouseEvent, target: HTMLElement | null) {
-    if (!this.editorView.hasFocus() && !this.hoveredTableDom) {
-      this.hideTableChromeLayers()
-      this.hideActiveTableInsertAffordance()
-      return
-    }
-
-    this.ensureTableChromeForActiveTable()
-
-    const table = this.getActiveTableChromeDom()
-    if (!table || !this.canShowTableChrome(table)) {
-      this.hideActiveTableInsertAffordance()
-      return
-    }
-
-    if (target?.closest('.be-table-insert-control')) {
-      return
-    }
-
-    const insertDot = target?.closest('.be-table-insert-dot') as HTMLElement | null
-    if (insertDot) {
-      this.clearAxisHoverHighlight()
-      const intent = this.buildInsertIntentFromDot(insertDot, table)
-      if (intent) {
-        this.showTableInsertAffordance(intent)
-      }
-      return
-    }
-
-    const axisZone = target?.closest('.be-table-axis-zone') as HTMLElement | null
-    if (axisZone) {
-      this.hideActiveTableInsertAffordance()
-      this.highlightTableAxisTarget(
-        table,
-        axisZone.dataset.axis === 'row' ? 'row' : 'column',
-        Number(axisZone.dataset.index || 0),
-      )
-      return
-    }
-
-    const trigger = this.getTableInsertTrigger(event, target, table)
-    if (trigger) {
-      this.showTableInsertAffordance(trigger)
-      return
-    }
-
-    if (this.menu.style.display !== 'none') {
-      this.hideActiveTableInsertAffordance()
-      this.clearAxisHoverHighlight()
-      return
-    }
-
-    this.hideActiveTableInsertAffordance()
-    this.clearAxisHoverHighlight()
-  }
-
-  private showTableInsertAffordance(
-    trigger: TableInsertIntent & {
-      lineX: number
-      lineY: number
-    },
-  ) {
-    const { kind, placement, table, cell, lineX, lineY, mapIndex } = trigger
-    this.tableInsertIntent = { kind, placement, table, cell, lineX, lineY, mapIndex }
-    this.hideHandleImmediately()
-    this.highlightTableInsertTarget()
-    this.setTableInsertChromePriority(true)
-
-    const tableRect = table.getBoundingClientRect()
-    this.showTableTriggerLayers(table)
-
-    if (kind === 'column') {
-      Object.assign(this.tableInsertButton.style, {
-        display: 'inline-flex',
-        left: `${lineX - 10}px`,
-        top: `${tableRect.top - 26}px`,
-      })
-      Object.assign(this.tableInsertIndicator.style, {
-        display: 'block',
-        left: `${lineX - 1.5}px`,
-        top: `${tableRect.top}px`,
-        width: '3px',
-        height: `${tableRect.height}px`,
-      })
-      Object.assign(this.tableInsertTooltip.style, {
-        display: 'block',
-        left: `${lineX - 36}px`,
-        top: `${tableRect.top - 70}px`,
-      })
-      this.tableInsertTooltip.textContent = this.i18n.tableInsertColumn
-      this.refreshTableBlockHandleForInsert(table)
-      return
-    }
-
-    const buttonTop = lineY - 10
-    Object.assign(this.tableInsertButton.style, {
-      display: 'inline-flex',
-      left: `${tableRect.left - 34}px`,
-      top: `${buttonTop}px`,
-    })
-    Object.assign(this.tableInsertIndicator.style, {
-      display: 'block',
-      left: `${tableRect.left}px`,
-      top: `${lineY - 1.5}px`,
-      width: `${tableRect.width}px`,
-      height: '3px',
-    })
-    Object.assign(this.tableInsertTooltip.style, {
-      display: 'block',
-      left: `${tableRect.left - 72}px`,
-      top: `${buttonTop - 44}px`,
-    })
-    this.tableInsertTooltip.textContent = this.i18n.tableInsertRow
-    this.refreshTableBlockHandleForInsert(table)
-  }
-
-  private refreshTableBlockHandleForInsert(table: HTMLTableElement) {
-    const tablePos = this.getTableDocPos(table)
-    if (tablePos === null) return
-    this.showTableNodeHandle(tablePos, table)
-  }
-
-  private handleTableTriggerMouseDown = (event: MouseEvent) => {
-    if (event.button !== 0) return
-
-    const target = event.target as HTMLElement | null
-    if (target?.closest('.be-table-insert-dot')) {
-      event.preventDefault()
-      event.stopPropagation()
-      return
-    }
-
-    const zone = target?.closest('.be-table-axis-zone') as HTMLElement | null
-    if (zone && this.isAxisZoneElement(zone)) {
-      event.preventDefault()
-      event.stopPropagation()
-      this.beginAxisZoneFlow(zone, event)
-      return
-    }
-
-    if (this.tableInsertIntent) {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-  }
-
-  private handleTableTriggerMove = (event: MouseEvent) => {
-    event.stopPropagation()
-    this.updateTableInsertAffordance(event, event.target as HTMLElement | null)
-  }
-
-  private handleTableTriggerClick = (event: MouseEvent) => {
-    const target = event.target as HTMLElement | null
-    if (target?.closest('.be-table-insert-dot')) {
-      return
-    }
-  }
-
   /** 选区离开表格时立即清掉悬停缓存（不依赖 mousemove）。 */
   private clearStaleTableHoverState() {
     if (this.isSelectionInTableContext()) return
     this.hoveredTableDom = null
     this.lastTablePointer = null
     this.hideTableBlockHandle()
-    this.hideTableChromeLayers()
-    this.hideActiveTableInsertAffordance()
     this.hideHandleImmediately()
-  }
-
-  private syncTableChromeFromEditor() {
-    this.syncAxisSelectionChromeFromEditor()
-
-    if (!this.editorView.hasFocus() && !this.hoveredTableDom) {
-      this.hideTableChromeLayers()
-      this.hideActiveTableInsertAffordance()
-      this.clearAxisHoverHighlight()
-      return
-    }
-
-    const selection = this.editorView.state.selection
-    if (!isCellSelection(selection) && this.isCaretInTableCell()) {
-      this.clearAxisHoverHighlight()
-    }
-
-    this.ensureTableChromeForActiveTable()
   }
 
   private refreshTableChromeAtPointer(
@@ -2035,7 +1589,6 @@ class BlockHandleView {
   }
 
   private shouldDeferCellHandleToHover() {
-    if (this.tableInsertIntent) return true
     if (!this.hoveredTableDom || !this.lastTablePointer) return false
     if (!this.isTableHoverChromeActive(this.hoveredTableDom)) return false
     const hoverCell = this.resolveHoveredTableCell(
@@ -2093,10 +1646,6 @@ class BlockHandleView {
   /** 单元格 handle：编辑时跟 caret 所在格；仅当悬停到其它格时由 syncTableHoverChrome 接管。 */
   private refreshCellBlockHandleFromSelection() {
     if (!this.isEnabled()) return
-    if (this.tableInsertIntent) {
-      this.hideHandleImmediately()
-      return
-    }
     if (this.shouldDeferCellHandleToHover()) return
     if (this.isTableBlockSelected()) return
     if (isCellSelection(this.editorView.state.selection)) {
@@ -2119,16 +1668,6 @@ class BlockHandleView {
     this.cancelHide()
   }
 
-  private getTableInfoFromDocPos(pos: number): { pos: number } | null {
-    const resolved = this.editorView.state.doc.resolve(pos)
-    for (let depth = resolved.depth; depth >= 1; depth -= 1) {
-      if (resolved.node(depth).type.name === 'table') {
-        return { pos: resolved.before(depth) }
-      }
-    }
-    return null
-  }
-
   private getTableDomFromDocPos(pos: number): HTMLTableElement | null {
     const nodeDom = this.editorView.nodeDOM(pos)
     if (nodeDom instanceof HTMLTableElement) return nodeDom
@@ -2137,424 +1676,6 @@ class BlockHandleView {
       return table instanceof HTMLTableElement ? table : null
     }
     return null
-  }
-
-  private getTableDocPos(table: HTMLTableElement): number | null {
-    if (
-      this.currentBlockPos !== null &&
-      this.editorView.state.doc.nodeAt(this.currentBlockPos)?.type.name === 'table' &&
-      this.getTableDomFromDocPos(this.currentBlockPos) === table
-    ) {
-      return this.currentBlockPos
-    }
-
-    const selectionTableInfo = this.getTableInfoFromDocPos(this.editorView.state.selection.from)
-    if (selectionTableInfo && this.getTableDomFromDocPos(selectionTableInfo.pos) === table) {
-      return selectionTableInfo.pos
-    }
-
-    let found: number | null = null
-    this.editorView.state.doc.descendants((node: any, pos: number) => {
-      if (node.type.name !== 'table') return true
-      if (this.getTableDomFromDocPos(pos) === table) {
-        found = pos
-        return false
-      }
-      return true
-    })
-    return found
-  }
-
-  private hideActiveTableInsertAffordance() {
-    this.tableInsertIntent = null
-    this.tableInsertButton.style.display = 'none'
-    this.tableInsertIndicator.style.display = 'none'
-    this.tableInsertTooltip.style.display = 'none'
-    this.clearTableInsertHighlight()
-    this.setTableInsertChromePriority(false)
-  }
-
-  private setTableInsertChromePriority(active: boolean) {
-    const toggle = (el: HTMLElement) => {
-      el.classList.toggle('is-insert-chrome-priority', active)
-    }
-    toggle(this.tableColumnTriggerLayer)
-    toggle(this.tableRowTriggerLayer)
-  }
-
-  private hideTableInsertControlsOnly() {
-    this.tableInsertIntent = null
-    this.tableInsertButton.style.display = 'none'
-    this.tableInsertIndicator.style.display = 'none'
-    this.tableInsertTooltip.style.display = 'none'
-  }
-
-  private clearTableInsertHighlight() {
-    this.highlightedInsertCells.forEach((cell) => {
-      cell.classList.remove('be-table-insert-active-cell')
-    })
-    this.highlightedInsertCells = []
-    this.clearAxisHoverHighlight()
-  }
-
-  private clearAxisHoverHighlight() {
-    this.highlightedAxisCells.forEach((cell) => {
-      cell.classList.remove('be-table-axis-active-cell')
-    })
-    this.highlightedAxisCells = []
-    this.tableColumnTriggerLayer
-      .querySelectorAll('.be-table-axis-zone.is-axis-active')
-      .forEach((zone) => zone.classList.remove('is-axis-active'))
-    this.tableRowTriggerLayer
-      .querySelectorAll('.be-table-axis-zone.is-axis-active')
-      .forEach((zone) => zone.classList.remove('is-axis-active'))
-    if (this.axisBarHoverPreview && !this.activeAxisSelection) {
-      this.tableColumnAxisBar.style.display = 'none'
-      this.tableRowAxisBar.style.display = 'none'
-    }
-    this.axisBarHoverPreview = false
-  }
-
-  private clearAxisSelectionChrome() {
-    if (this.axisChromeCleanup) {
-      this.axisChromeCleanup()
-      this.axisChromeCleanup = null
-    }
-    this.tableColumnAxisBar.style.display = 'none'
-    this.tableRowAxisBar.style.display = 'none'
-    if (this.axisChromeTable) {
-      this.axisChromeTable
-        .querySelectorAll(`.${this.columnRegionClass}, .${this.rowRegionClass}`)
-        .forEach((cell) => {
-          cell.classList.remove(this.columnRegionClass, this.rowRegionClass)
-        })
-      delete this.axisChromeTable.dataset.beAxisSelection
-    }
-    this.axisChromeTable = null
-    this.activeAxisSelection = null
-  }
-
-  private syncAxisSelectionChromeFromEditor() {
-    const selection = this.editorView.state.selection
-    if (!isCellSelection(selection)) {
-      this.clearAxisSelectionChrome()
-      ;(this.editorView.dom as HTMLElement).classList.remove('ProseMirror-hideselection')
-      return
-    }
-
-    if (this.activeAxisSelection) {
-      const { table, axis, index } = this.activeAxisSelection
-      if (document.contains(table)) {
-        this.applyAxisSelectionChrome(table, axis, index)
-        return
-      }
-      this.activeAxisSelection = null
-    }
-
-    let dom = this.editorView.domAtPos(selection.from).node as Node
-    if (dom.nodeType === 3) dom = dom.parentNode as Node
-    const tableEl = (dom as HTMLElement | null)?.closest?.('table') as HTMLTableElement | null
-    if (!tableEl) {
-      this.clearAxisSelectionChrome()
-      return
-    }
-
-    const inferred = this.inferAxisSelectionFromCellSelection(selection, tableEl)
-    if (inferred) {
-      this.activeAxisSelection = {
-        table: tableEl,
-        axis: inferred.axis,
-        index: inferred.index,
-      }
-      this.applyAxisSelectionChrome(tableEl, inferred.axis, inferred.index)
-      return
-    }
-
-    const selected = tableEl.querySelectorAll('td.selectedCell, th.selectedCell')
-    if (selected.length === 0) return
-
-    const first = selected[0] as HTMLTableCellElement
-    const colIndex = first.cellIndex
-    const rowIndex = (first.parentElement as HTMLTableRowElement | null)?.rowIndex ?? -1
-
-    const isFullColumn = Array.from(tableEl.rows).every((row) => {
-      const cell = row.cells[colIndex]
-      return cell && cell.classList.contains('selectedCell')
-    })
-
-    const isFullRow =
-      rowIndex >= 0 &&
-      Array.from(tableEl.rows[rowIndex]?.cells || []).every((cell) =>
-        cell.classList.contains('selectedCell'),
-      )
-
-    if (isFullColumn) {
-      this.applyAxisSelectionChrome(tableEl, 'column', colIndex)
-      return
-    }
-
-    if (isFullRow) {
-      this.applyAxisSelectionChrome(tableEl, 'row', rowIndex)
-    }
-  }
-
-  private inferAxisSelectionFromCellSelection(
-    selection: Selection,
-    tableEl: HTMLTableElement,
-  ): { axis: 'row' | 'column'; index: number } | null {
-    if (!isCellSelection(selection)) return null
-    const cellSelection = selection as CellSelection
-    const $anchorCell = cellSelection.$anchorCell
-    const $headCell = cellSelection.$headCell ?? $anchorCell
-    if (!$anchorCell || !$headCell) return null
-
-    const tablePos = this.getTableDocPos(tableEl)
-    if (tablePos === null) return null
-
-    const tableNode = this.editorView.state.doc.nodeAt(tablePos)
-    if (!tableNode) return null
-
-    const map = TableMap.get(tableNode)
-    const tableStart = tablePos + 1
-    const anchorRect = map.findCell($anchorCell.pos - tableStart)
-    const headRect = map.findCell($headCell.pos - tableStart)
-    const merged = {
-      left: Math.min(anchorRect.left, headRect.left),
-      right: Math.max(anchorRect.right, headRect.right),
-      top: Math.min(anchorRect.top, headRect.top),
-      bottom: Math.max(anchorRect.bottom, headRect.bottom),
-    }
-
-    const isFullColumn =
-      merged.top === 0 && merged.bottom === map.height && merged.right - merged.left === 1
-    if (isFullColumn) {
-      return { axis: 'column', index: merged.left }
-    }
-
-    const isFullRow =
-      merged.left === 0 && merged.right === map.width && merged.bottom - merged.top === 1
-    if (isFullRow) {
-      return { axis: 'row', index: merged.top }
-    }
-
-    return null
-  }
-
-  private collectDomCellsInMapColumn(table: HTMLTableElement, colIndex: number) {
-    const tablePos = this.getTableDocPos(table)
-    if (tablePos === null) return [] as HTMLTableCellElement[]
-
-    const tableNode = this.editorView.state.doc.nodeAt(tablePos)
-    if (!tableNode) return [] as HTMLTableCellElement[]
-
-    const map = TableMap.get(tableNode)
-    const tableStart = tablePos + 1
-    const cells: HTMLTableCellElement[] = []
-    const seen = new Set<HTMLTableCellElement>()
-
-    for (let row = 0; row < map.height; row += 1) {
-      const pos = tableStart + map.positionAt(row, colIndex, tableNode)
-      const dom = this.editorView.nodeDOM(pos)
-      let cell: HTMLTableCellElement | null = null
-      if (dom instanceof HTMLTableCellElement) {
-        cell = dom
-      } else if (dom instanceof HTMLElement) {
-        cell = dom.closest('td, th') as HTMLTableCellElement | null
-      }
-      if (cell && !seen.has(cell)) {
-        seen.add(cell)
-        cells.push(cell)
-      }
-    }
-
-    return cells
-  }
-
-  private collectDomCellsInMapRow(table: HTMLTableElement, rowIndex: number) {
-    const tablePos = this.getTableDocPos(table)
-    if (tablePos === null) return [] as HTMLTableCellElement[]
-
-    const tableNode = this.editorView.state.doc.nodeAt(tablePos)
-    if (!tableNode) return [] as HTMLTableCellElement[]
-
-    const map = TableMap.get(tableNode)
-    const tableStart = tablePos + 1
-    const cells: HTMLTableCellElement[] = []
-    const seen = new Set<HTMLTableCellElement>()
-
-    for (let col = 0; col < map.width; col += 1) {
-      const pos = tableStart + map.positionAt(rowIndex, col, tableNode)
-      const dom = this.editorView.nodeDOM(pos)
-      let cell: HTMLTableCellElement | null = null
-      if (dom instanceof HTMLTableCellElement) {
-        cell = dom
-      } else if (dom instanceof HTMLElement) {
-        cell = dom.closest('td, th') as HTMLTableCellElement | null
-      }
-      if (cell && !seen.has(cell)) {
-        seen.add(cell)
-        cells.push(cell)
-      }
-    }
-
-    return cells
-  }
-
-  private getAxisSelectionBounds(cells: HTMLTableCellElement[]) {
-    let left = Infinity
-    let top = Infinity
-    let right = -Infinity
-    let bottom = -Infinity
-
-    cells.forEach((cell) => {
-      const rect = cell.getBoundingClientRect()
-      left = Math.min(left, rect.left)
-      top = Math.min(top, rect.top)
-      right = Math.max(right, rect.right)
-      bottom = Math.max(bottom, rect.bottom)
-    })
-
-    if (!Number.isFinite(left)) return null
-    return { left, top, right, bottom, width: right - left, height: bottom - top }
-  }
-
-  private positionAxisSelectionBar(table: HTMLTableElement, axis: 'row' | 'column', index: number) {
-    const tableRect = table.getBoundingClientRect()
-    if (axis === 'column') {
-      const bounds = this.getAxisSelectionBounds(this.collectDomCellsInMapColumn(table, index))
-      if (!bounds) return
-      Object.assign(this.tableColumnAxisBar.style, {
-        display: 'block',
-        left: `${bounds.left}px`,
-        top: `${tableRect.top - 6}px`,
-        width: `${bounds.width}px`,
-        height: '6px',
-      })
-      this.tableRowAxisBar.style.display = 'none'
-      return
-    }
-
-    const bounds = this.getAxisSelectionBounds(this.collectDomCellsInMapRow(table, index))
-    if (!bounds) return
-    Object.assign(this.tableRowAxisBar.style, {
-      display: 'block',
-      left: `${tableRect.left - 6}px`,
-      top: `${bounds.top}px`,
-      width: '6px',
-      height: `${bounds.height}px`,
-    })
-    this.tableColumnAxisBar.style.display = 'none'
-  }
-
-  private applyAxisSelectionChrome(table: HTMLTableElement, axis: 'row' | 'column', index: number) {
-    if (this.axisChromeTable !== table) {
-      this.clearAxisSelectionChrome()
-    } else if (this.axisChromeCleanup) {
-      this.axisChromeCleanup()
-      this.axisChromeCleanup = null
-    }
-
-    this.axisBarHoverPreview = false
-    this.axisChromeTable = table
-    table
-      .querySelectorAll(`.${this.columnRegionClass}, .${this.rowRegionClass}`)
-      .forEach((cell) => {
-        cell.classList.remove(this.columnRegionClass, this.rowRegionClass)
-      })
-    table.dataset.beAxisSelection = `${axis}:${index}`
-
-    if (axis === 'column') {
-      this.collectDomCellsInMapColumn(table, index).forEach((cell) => {
-        cell.classList.add(this.columnRegionClass)
-      })
-    } else {
-      this.collectDomCellsInMapRow(table, index).forEach((cell) => {
-        cell.classList.add(this.rowRegionClass)
-      })
-    }
-
-    const positionBar = () => this.positionAxisSelectionBar(table, axis, index)
-    positionBar()
-    const barEl = axis === 'column' ? this.tableColumnAxisBar : this.tableRowAxisBar
-    this.axisChromeCleanup = autoUpdate(table, barEl, positionBar)
-  }
-
-  private highlightTableInsertTarget() {
-    this.clearTableInsertHighlight()
-  }
-
-  private highlightTableAxisTarget(
-    _table: HTMLTableElement,
-    axis: 'row' | 'column',
-    index: number,
-  ) {
-    this.clearAxisHoverHighlight()
-    const layer = axis === 'column' ? this.tableColumnTriggerLayer : this.tableRowTriggerLayer
-    const zone = layer.querySelector(
-      `.be-table-axis-zone[data-axis="${axis}"][data-index="${index}"]`,
-    )
-    zone?.classList.add('is-axis-active')
-  }
-
-  private getMapIndexForDomCell(
-    table: HTMLTableElement,
-    cell: HTMLTableCellElement,
-  ): number | null {
-    const tablePos = this.getTableDocPos(table)
-    if (tablePos === null) return cell.cellIndex
-
-    const tableNode = this.editorView.state.doc.nodeAt(tablePos)
-    if (!tableNode) return cell.cellIndex
-
-    const map = TableMap.get(tableNode)
-    const tableStart = tablePos + 1
-    try {
-      const cellPos = this.editorView.posAtDOM(cell, 0)
-      const rect = map.findCell(cellPos - tableStart)
-      return rect.left
-    } catch {
-      return cell.cellIndex
-    }
-  }
-
-  private getMapRowIndexForDomRow(
-    table: HTMLTableElement,
-    row: HTMLTableRowElement,
-  ): number | null {
-    const tablePos = this.getTableDocPos(table)
-    if (tablePos === null) return row.rowIndex
-
-    const tableNode = this.editorView.state.doc.nodeAt(tablePos)
-    if (!tableNode) return row.rowIndex
-
-    const map = TableMap.get(tableNode)
-    const tableStart = tablePos + 1
-    const anchorCell = row.cells[0]
-    if (!anchorCell) return row.rowIndex
-
-    try {
-      const cellPos = this.editorView.posAtDOM(anchorCell, 0)
-      const rect = map.findCell(cellPos - tableStart)
-      return rect.top
-    } catch {
-      return row.rowIndex
-    }
-  }
-
-  /** 热区列/行选：CellSelection + 列蒙层；隐藏单元格行内 handle。 */
-  private commitAxisCellSelection(
-    table: HTMLTableElement,
-    axis: 'row' | 'column',
-    index: number,
-    _selection: CellSelection,
-  ) {
-    this.activeAxisSelection = { table, axis, index }
-    this.applyAxisSelectionChrome(table, axis, index)
-    this.hideHandleImmediately()
-    this.hideMenu()
-    this.editor.commands.setBlockMenuOpen?.(false)
-    this.editor.commands.setInteractionMode?.('table-editing')
-    ;(this.editorView.dom as HTMLElement).classList.add('ProseMirror-hideselection')
   }
 
   beginExternalTableDrag(tablePos: number) {
@@ -2570,609 +1691,6 @@ class BlockHandleView {
   endExternalTableDrag() {
     this.finishDrag()
     window.requestAnimationFrame(() => this.clearDragVisualState())
-  }
-
-  private resolveColumnIndexAtPointer(table: HTMLTableElement, clientX: number) {
-    const row = table.rows[0]
-    if (!row) return null
-
-    let best: { index: number; distance: number } | null = null
-    for (const cell of Array.from(row.cells) as HTMLTableCellElement[]) {
-      const rect = cell.getBoundingClientRect()
-      const index = this.getMapIndexForDomCell(table, cell) ?? cell.cellIndex
-      const inBand = clientX >= rect.left - 10 && clientX <= rect.right + 10
-      const distance = inBand
-        ? Math.min(Math.abs(clientX - rect.left), Math.abs(clientX - rect.right))
-        : Math.abs(clientX - (rect.left + rect.width / 2))
-      if (!best || distance < best.distance) {
-        best = { index, distance }
-      }
-    }
-
-    return best?.index ?? null
-  }
-
-  private resolveRowIndexAtPointer(table: HTMLTableElement, clientY: number) {
-    let best: { index: number; distance: number } | null = null
-    for (const row of Array.from(table.rows) as HTMLTableRowElement[]) {
-      const rect = row.getBoundingClientRect()
-      const index = this.getMapRowIndexForDomRow(table, row) ?? row.rowIndex
-      const inBand = clientY >= rect.top - 10 && clientY <= rect.bottom + 10
-      const distance = inBand
-        ? Math.min(Math.abs(clientY - rect.top), Math.abs(clientY - rect.bottom))
-        : Math.abs(clientY - (rect.top + rect.height / 2))
-      if (!best || distance < best.distance) {
-        best = { index, distance }
-      }
-    }
-
-    return best?.index ?? null
-  }
-
-  private resolveCellAnchorPos(tableStart: number, _tableNode: any, cellOffset: number) {
-    const doc = this.editorView.state.doc
-    const candidates = [tableStart + cellOffset + 1, tableStart + cellOffset + 2, tableStart + cellOffset]
-    for (const probe of candidates) {
-      if (probe < 0 || probe > doc.content.size) continue
-      const $cell = cellAround(doc.resolve(probe))
-      if ($cell) return $cell.pos
-    }
-    throw new RangeError('No table cell at offset')
-  }
-
-  /**
-   * 点击列/行热区条：选中整列/整行（CellSelection），不是单格 TextSelection。
-   */
-  private selectTableAxis(
-    table: HTMLTableElement,
-    axis: 'row' | 'column',
-    index: number,
-    clientX?: number,
-    clientY?: number,
-  ) {
-    const tablePos = this.getTableDocPos(table)
-    if (tablePos === null) {
-      return
-    }
-
-    const tableNode = this.editorView.state.doc.nodeAt(tablePos)
-    if (!tableNode) {
-      return
-    }
-
-    const map = TableMap.get(tableNode)
-    const doc = this.editorView.state.doc
-    const tableStart = tablePos + 1
-
-    if (axis === 'column' && clientX != null) {
-      const resolved = this.resolveColumnIndexAtPointer(table, clientX)
-      if (resolved != null) index = resolved
-    } else if (axis === 'row' && clientY != null) {
-      const resolved = this.resolveRowIndexAtPointer(table, clientY)
-      if (resolved != null) index = resolved
-    }
-
-    if (axis === 'column') {
-      if (index < 0 || index >= map.width) {
-        return
-      }
-    } else if (index < 0 || index >= map.height) {
-      return
-    }
-
-    const rect =
-      axis === 'column'
-        ? { left: index, top: 0, right: index + 1, bottom: map.height }
-        : { left: 0, top: index, right: map.width, bottom: index + 1 }
-
-    const cellOffsets = map.cellsInRect(rect)
-    if (cellOffsets.length === 0) {
-      return
-    }
-
-    let selection: CellSelection
-    try {
-      const anchorPos = this.resolveCellAnchorPos(tableStart, tableNode, cellOffsets[0])
-      const headPos = this.resolveCellAnchorPos(
-        tableStart,
-        tableNode,
-        cellOffsets[cellOffsets.length - 1],
-      )
-      const $anchor = doc.resolve(anchorPos)
-      const $head = doc.resolve(headPos)
-      selection =
-        axis === 'column'
-          ? CellSelection.colSelection($anchor, $head)
-          : CellSelection.rowSelection($anchor, $head)
-    } catch (e) {
-      return
-    }
-
-    this.suppressEditorPointerUntil = Date.now() + 80
-    this.editorView.focus()
-    this.editorView.dispatch(
-      this.editorView.state.tr
-        .setSelection(selection)
-        .scrollIntoView()
-        .setMeta('beAxisSelect', true),
-    )
-
-    const resolvedIndex =
-      axis === 'column'
-        ? (this.resolveColumnIndexAtPointer(table, clientX ?? 0) ?? index)
-        : (this.resolveRowIndexAtPointer(table, clientY ?? 0) ?? index)
-
-    const applied = this.editorView.state.selection
-    if (isCellSelection(applied)) {
-      this.commitAxisCellSelection(table, axis, resolvedIndex, applied as CellSelection)
-    } else {
-      this.commitAxisCellSelection(table, axis, resolvedIndex, selection)
-    }
-  }
-
-  private showTableTriggerLayers(table: HTMLTableElement) {
-    const rect = table.getBoundingClientRect()
-    const firstRow = table.rows[0]
-    const rectKey = [
-      Math.round(rect.left),
-      Math.round(rect.top),
-      Math.round(rect.width),
-      Math.round(rect.height),
-      table.rows.length,
-      firstRow?.cells.length || 0,
-    ].join(':')
-    const shouldRender = this.activeTriggerTable !== table || this.activeTriggerRectKey !== rectKey
-
-    Object.assign(this.tableColumnTriggerLayer.style, {
-      display: 'block',
-      left: `${rect.left}px`,
-      top: `${rect.top - 14}px`,
-      width: `${rect.width}px`,
-      height: '14px',
-      opacity: '1',
-      visibility: 'visible',
-    })
-    Object.assign(this.tableRowTriggerLayer.style, {
-      display: 'block',
-      left: `${rect.left - 14}px`,
-      top: `${rect.top}px`,
-      width: '14px',
-      height: `${rect.height}px`,
-      opacity: '1',
-      visibility: 'visible',
-    })
-    this.tableColumnTriggerLayer.classList.add('is-table-chrome-active')
-    this.tableRowTriggerLayer.classList.add('is-table-chrome-active')
-    if (shouldRender) {
-      this.activeTriggerTable = table
-      this.activeTriggerRectKey = rectKey
-      this.renderTableColumnTriggerDots(table)
-      this.renderTableRowTriggerDots(table)
-    }
-  }
-
-  private appendColumnInsertDot(
-    layer: HTMLElement,
-    table: HTMLTableElement,
-    tableRect: DOMRect,
-    lineX: number,
-    placement: 'before' | 'after',
-    index: number,
-    _cell: HTMLElement,
-  ) {
-    const dot = document.createElement('span')
-    dot.className = 'be-table-insert-dot be-table-insert-dot--column'
-    dot.dataset.axis = 'column'
-    dot.dataset.placement = placement
-    dot.dataset.index = String(index)
-    dot.dataset.lineX = String(Math.round(lineX))
-    Object.assign(dot.style, {
-      left: `${lineX - tableRect.left}px`,
-    })
-    dot.addEventListener('mousedown', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-    })
-    this.attachInsertDotBehavior(dot, table)
-    layer.appendChild(dot)
-  }
-
-  private appendRowInsertDot(
-    layer: HTMLElement,
-    table: HTMLTableElement,
-    tableRect: DOMRect,
-    lineY: number,
-    placement: 'before' | 'after',
-    index: number,
-    _row: HTMLTableRowElement,
-  ) {
-    const dot = document.createElement('span')
-    dot.className = 'be-table-insert-dot be-table-insert-dot--row'
-    dot.dataset.axis = 'row'
-    dot.dataset.placement = placement
-    dot.dataset.index = String(index)
-    dot.dataset.lineY = String(Math.round(lineY))
-    Object.assign(dot.style, {
-      top: `${lineY - tableRect.top}px`,
-    })
-    dot.addEventListener('mousedown', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-    })
-    this.attachInsertDotBehavior(dot, table)
-    layer.appendChild(dot)
-  }
-
-  /**
-   * 元素级绑定：热区/插入点行为直接挂在元素自身。
-   * 曾依赖 trigger layer 的捕获监听分发，但真实点击存在事件到达 layer
-   * 前被更高优先级捕获监听拦截的路径（点击热区无响应），元素级监听
-   * 不依赖祖先传播，必然触发。
-   */
-  /**
-   * 边条热区交互（对齐飞书）：松开即点击 = 选中整行/列；按住沿轴向拖动 ≥5px = 重排
-   * 该行/列，拖动时显示落点指示线，松开提交 moveTableRow/moveTableColumn。
-   * 由 trigger layer 的捕获 mousedown 调用——zone 元素级监听会被该捕获的
-   * stopPropagation 阻断，不能挂在 zone 上。
-   */
-  private beginAxisZoneFlow(zone: HTMLElement, event: MouseEvent) {
-    const table =
-      this.activeTriggerTable ??
-      this.hoveredTableDom ??
-      this.getFocusedTableDom() ??
-      this.getTableFromPoint(event.clientX, event.clientY, zone)
-    if (!table || !this.editorView.dom.contains(table)) {
-      this.activateTableAxisFromZone(zone, event)
-      return
-    }
-
-    const axis = zone.dataset.axis === 'row' ? 'row' : 'column'
-    const fromIndex = Number(zone.dataset.index || 0)
-    const startX = event.clientX
-    const startY = event.clientY
-    let dragging = false
-    let toIndex = fromIndex
-    let indicator: HTMLElement | null = null
-
-    const computeTarget = (clientX: number, clientY: number): number => {
-      if (axis === 'row') {
-        const centers = Array.from(table.rows).map(
-          (r) => r.getBoundingClientRect().top + r.getBoundingClientRect().height / 2,
-        )
-        const count = centers.filter((c) => c < clientY).length
-        return Math.max(0, Math.min(centers.length - 1, count))
-      }
-      const firstRowCells = Array.from(table.rows[0]?.cells ?? [])
-      const centers = firstRowCells.map(
-        (c) => c.getBoundingClientRect().left + c.getBoundingClientRect().width / 2,
-      )
-      const count = centers.filter((c) => c < clientX).length
-      return Math.max(0, Math.min(centers.length - 1, count))
-    }
-
-    const positionIndicator = () => {
-      if (!indicator) return
-      if (axis === 'row') {
-        const rows = Array.from(table.rows)
-        const y =
-          toIndex <= fromIndex
-            ? rows[Math.min(toIndex, rows.length - 1)].getBoundingClientRect().top
-            : rows[Math.min(toIndex - 1, rows.length - 1)].getBoundingClientRect().bottom
-        indicator.style.left = `${table.getBoundingClientRect().left}px`
-        indicator.style.top = `${y}px`
-        indicator.style.width = `${table.getBoundingClientRect().width}px`
-        indicator.style.height = '3px'
-      } else {
-        const cells = Array.from(table.rows[0]?.cells ?? [])
-        const x =
-          toIndex <= fromIndex
-            ? cells[Math.min(toIndex, cells.length - 1)].getBoundingClientRect().left
-            : cells[Math.min(toIndex - 1, cells.length - 1)].getBoundingClientRect().right
-        indicator.style.left = `${x}px`
-        indicator.style.top = `${table.getBoundingClientRect().top}px`
-        indicator.style.width = '3px'
-        indicator.style.height = `${table.getBoundingClientRect().height}px`
-      }
-    }
-
-    const onMove = (e: MouseEvent) => {
-      if (!dragging) {
-        const dist = axis === 'row' ? Math.abs(e.clientY - startY) : Math.abs(e.clientX - startX)
-        if (dist < 5) return
-        dragging = true
-        // moveTableRow/moveTableColumn 依赖 selectedRect 定位表格，先把选区设为被拖行/列
-        this.selectTableAxis(table, axis, fromIndex)
-        indicator = document.createElement('div')
-        indicator.className = 'be-table-axis-drag-indicator'
-        document.body.appendChild(indicator)
-      }
-      e.preventDefault()
-      toIndex = computeTarget(e.clientX, e.clientY)
-      positionIndicator()
-    }
-
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-      indicator?.remove()
-      indicator = null
-      if (dragging) {
-        if (toIndex === fromIndex) return
-        const { state } = this.editorView
-        const command =
-          axis === 'row'
-            ? moveTableRow({ from: fromIndex, to: toIndex, select: true })
-            : moveTableColumn({ from: fromIndex, to: toIndex, select: true })
-        command(state, (tr: any) => this.editorView.dispatch(tr))
-      } else {
-        this.activateTableAxisFromZone(zone, event)
-      }
-    }
-
-    // 用 window 捕获阶段：layer 的 mousemove 冒泡监听会 stopPropagation，
-    // 冒泡阶段注册的监听收不到真实拖动事件（合成事件直发 window 不受影响）。
-    window.addEventListener('mousemove', onMove, true)
-    window.addEventListener('mouseup', onUp, true)
-  }
-
-  private attachInsertDotBehavior(dot: HTMLElement, table: HTMLTableElement) {
-    dot.addEventListener('mouseenter', () => {
-      const intent = this.buildInsertIntentFromDot(dot, table)
-      if (intent) this.showTableInsertAffordance(intent)
-    })
-    dot.addEventListener('click', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      // 行/列 dot 热区在表格四角交叠（扩大命中区导致），点击点可能同时
-      // 落在多个 dot 的热区内；选中心距点击点最近的 dot，避免误插行/列。
-      const candidates = Array.from(
-        document.elementsFromPoint(event.clientX, event.clientY),
-      ).filter((el): el is HTMLElement => el.classList?.contains('be-table-insert-dot'))
-      const nearest =
-        candidates
-          .map((el) => {
-            const r = el.getBoundingClientRect()
-            const dx = r.left + r.width / 2 - event.clientX
-            const dy = r.top + r.height / 2 - event.clientY
-            return { el, dist: Math.sqrt(dx * dx + dy * dy) }
-          })
-          .sort((a, b) => a.dist - b.dist)[0]?.el ?? dot
-      const intent = this.buildInsertIntentFromDot(nearest, table)
-      if (!intent) return
-      this.tableInsertIntent = intent
-      this.handleTableInsertClick(event as unknown as MouseEvent)
-    })
-  }
-
-  private buildInsertIntentFromDot(
-    dot: HTMLElement,
-    table: HTMLTableElement,
-  ):
-    | (TableInsertIntent & {
-        lineX: number
-        lineY: number
-      })
-    | null {
-    const axis = dot.dataset.axis === 'row' ? 'row' : 'column'
-    const placement = dot.dataset.placement === 'after' ? 'after' : 'before'
-    const tableRect = table.getBoundingClientRect()
-
-    const mapIndex = Number(dot.dataset.index || 0)
-
-    if (axis === 'column') {
-      const lineX = Number(dot.dataset.lineX || 0)
-      const cell = this.collectDomCellsInMapColumn(table, mapIndex)[0] as HTMLElement | undefined
-      if (!cell) return null
-      return {
-        kind: 'column',
-        placement,
-        table,
-        cell,
-        lineX,
-        lineY: tableRect.top,
-        mapIndex,
-      }
-    }
-
-    const lineY = Number(dot.dataset.lineY || 0)
-    const cell = this.collectDomCellsInMapRow(table, mapIndex)[0] as HTMLElement | undefined
-    if (!cell) return null
-    return {
-      kind: 'row',
-      placement,
-      table,
-      cell,
-      lineX: tableRect.left,
-      lineY,
-      mapIndex,
-    }
-  }
-
-  private renderTableColumnTriggerDots(table: HTMLTableElement) {
-    this.tableColumnTriggerLayer.innerHTML = ''
-    const tableRect = table.getBoundingClientRect()
-    const firstRow = table.rows[0]
-    if (!firstRow) return
-
-    const cells = Array.from(firstRow.cells) as HTMLElement[]
-    const seenBoundaryX = new Set<number>()
-
-    cells.forEach((cell) => {
-      const rect = cell.getBoundingClientRect()
-      const mapIndex = this.getMapIndexForDomCell(table, cell as HTMLTableCellElement)
-      const zone = document.createElement('span')
-      zone.className = 'be-table-axis-zone be-table-axis-zone--column'
-      zone.dataset.axis = 'column'
-      zone.dataset.index = String(mapIndex ?? (cell as HTMLTableCellElement).cellIndex)
-      Object.assign(zone.style, {
-        left: `${rect.left - tableRect.left}px`,
-        width: `${rect.width}px`,
-      })
-      this.tableColumnTriggerLayer.appendChild(zone)
-    })
-
-    const firstCell = cells[0] as HTMLTableCellElement | undefined
-    if (firstCell) {
-      const firstRect = firstCell.getBoundingClientRect()
-      const leadingX = Math.round(firstRect.left)
-      if (!seenBoundaryX.has(leadingX)) {
-        seenBoundaryX.add(leadingX)
-        this.appendColumnInsertDot(
-          this.tableColumnTriggerLayer,
-          table,
-          tableRect,
-          firstRect.left,
-          'before',
-          0,
-          firstCell,
-        )
-      }
-    }
-
-    // 插入列圆点：贴在每条竖向网格线（cell 右缘），并在表格外缘补一个
-    cells.forEach((cell) => {
-      const rect = cell.getBoundingClientRect()
-      const lineX = Math.round(rect.right)
-      if (seenBoundaryX.has(lineX)) return
-      seenBoundaryX.add(lineX)
-      const mapIndex =
-        this.getMapIndexForDomCell(table, cell as HTMLTableCellElement) ??
-        (cell as HTMLTableCellElement).cellIndex
-      this.appendColumnInsertDot(
-        this.tableColumnTriggerLayer,
-        table,
-        tableRect,
-        rect.right,
-        'after',
-        mapIndex,
-        cell as HTMLElement,
-      )
-    })
-  }
-
-  private renderTableRowTriggerDots(table: HTMLTableElement) {
-    this.tableRowTriggerLayer.innerHTML = ''
-    const tableRect = table.getBoundingClientRect()
-    const rows = Array.from(table.rows) as HTMLTableRowElement[]
-    const seenBoundaryY = new Set<number>()
-
-    rows.forEach((row) => {
-      const rect = row.getBoundingClientRect()
-      const mapIndex = this.getMapRowIndexForDomRow(table, row)
-      const zone = document.createElement('span')
-      zone.className = 'be-table-axis-zone be-table-axis-zone--row'
-      zone.dataset.axis = 'row'
-      zone.dataset.index = String(mapIndex ?? row.rowIndex)
-      Object.assign(zone.style, {
-        top: `${rect.top - tableRect.top}px`,
-        height: `${rect.height}px`,
-      })
-      this.tableRowTriggerLayer.appendChild(zone)
-    })
-
-    const firstRow = rows[0]
-    if (firstRow) {
-      const firstRect = firstRow.getBoundingClientRect()
-      const leadingY = Math.round(firstRect.top)
-      if (!seenBoundaryY.has(leadingY)) {
-        seenBoundaryY.add(leadingY)
-        this.appendRowInsertDot(
-          this.tableRowTriggerLayer,
-          table,
-          tableRect,
-          firstRect.top,
-          'before',
-          0,
-          firstRow,
-        )
-      }
-    }
-
-    rows.forEach((row) => {
-      const rect = row.getBoundingClientRect()
-      const lineY = Math.round(rect.bottom)
-      if (seenBoundaryY.has(lineY)) return
-      seenBoundaryY.add(lineY)
-      const mapIndex = this.getMapRowIndexForDomRow(table, row) ?? row.rowIndex
-      this.appendRowInsertDot(
-        this.tableRowTriggerLayer,
-        table,
-        tableRect,
-        rect.bottom,
-        'after',
-        mapIndex,
-        row as HTMLTableRowElement,
-      )
-    })
-  }
-
-  private isPointerOverTableAxisChrome(clientX: number, clientY: number) {
-    if (this.tableColumnTriggerLayer.style.display !== 'none') {
-      const rect = this.tableColumnTriggerLayer.getBoundingClientRect()
-      if (
-        clientX >= rect.left &&
-        clientX <= rect.right &&
-        clientY >= rect.top &&
-        clientY <= rect.bottom
-      ) {
-        return true
-      }
-    }
-    if (this.tableRowTriggerLayer.style.display !== 'none') {
-      const rect = this.tableRowTriggerLayer.getBoundingClientRect()
-      if (
-        clientX >= rect.left &&
-        clientX <= rect.right &&
-        clientY >= rect.top &&
-        clientY <= rect.bottom
-      ) {
-        return true
-      }
-    }
-    return false
-  }
-
-  private getTableInsertTrigger(
-    event: MouseEvent,
-    target: HTMLElement | null,
-    focusedTable: HTMLTableElement,
-  ):
-    | (TableInsertIntent & {
-        lineX: number
-        lineY: number
-      })
-    | null {
-    if (target?.closest('.be-table-axis-zone, .be-table-insert-dot')) return null
-    if (this.isPointerOverTableAxisChrome(event.clientX, event.clientY)) return null
-
-    const pointTable = this.getTableFromPoint(event.clientX, event.clientY, target)
-    if (!pointTable || pointTable !== focusedTable) return null
-
-    const table = focusedTable
-
-    const tableRect = table.getBoundingClientRect()
-    const topGutterTop = tableRect.top - 20
-    const topGutterBottom = tableRect.top + 4
-    const leftGutterLeft = tableRect.left - 20
-    const leftGutterRight = tableRect.left + 4
-    const inTopGutter =
-      event.clientY >= topGutterTop &&
-      event.clientY <= topGutterBottom &&
-      event.clientX >= tableRect.left - 6 &&
-      event.clientX <= tableRect.right + 6
-    const inLeftGutter =
-      event.clientX >= leftGutterLeft &&
-      event.clientX <= leftGutterRight &&
-      event.clientY >= tableRect.top - 6 &&
-      event.clientY <= tableRect.bottom + 6
-
-    if (!inTopGutter && !inLeftGutter) return null
-
-    if (inTopGutter && (!inLeftGutter || event.clientY <= tableRect.top + 2)) {
-      return this.getColumnInsertTrigger(table, event.clientX, event.clientY)
-    }
-
-    return this.getRowInsertTrigger(table, event.clientY, event.clientX)
   }
 
   /** 指针是否在表格本体或列/行热区 gutter 内（不含表格上方说明文字区域）。 */
@@ -3209,9 +1727,7 @@ class BlockHandleView {
       hit &&
       hit !== this.editorView.dom &&
       this.editorView.dom.contains(hit) &&
-      !hit.closest(
-        '.be-table-trigger-layer, .be-table-axis-zone, .be-table-insert-dot, .be-table-column-selection-bar, .be-table-row-selection-bar, .be-table-insert-control, .be-table-insert-indicator, .be-table-insert-tooltip',
-      )
+      !hit.closest('.be-table-chrome')
     ) {
       return null
     }
@@ -3234,182 +1750,6 @@ class BlockHandleView {
       }
     }
     return best?.table ?? null
-  }
-
-  private getColumnInsertTrigger(
-    table: HTMLTableElement,
-    clientX: number,
-    clientY: number,
-  ):
-    | (TableInsertIntent & {
-        lineX: number
-        lineY: number
-      })
-    | null {
-    const tableRect = table.getBoundingClientRect()
-    if (clientY < tableRect.top - 20 || clientY > tableRect.top + 4) return null
-
-    const firstRow = table.rows[0]
-    if (!firstRow) return null
-
-    const cells = Array.from(firstRow.cells) as HTMLElement[]
-    if (cells.length === 0) return null
-
-    let best: {
-      cell: HTMLElement
-      placement: 'before' | 'after'
-      lineX: number
-      distance: number
-    } | null = null
-
-    for (const cell of cells) {
-      const rect = cell.getBoundingClientRect()
-      const innerPad = Math.max(10, rect.width * 0.28)
-      if (clientX > rect.left + innerPad && clientX < rect.right - innerPad) {
-        continue
-      }
-
-      const candidates = [
-        { placement: 'before' as const, lineX: rect.left, distance: Math.abs(clientX - rect.left) },
-        {
-          placement: 'after' as const,
-          lineX: rect.right,
-          distance: Math.abs(clientX - rect.right),
-        },
-      ]
-      for (const candidate of candidates) {
-        if (!best || candidate.distance < best.distance) {
-          best = { cell, ...candidate }
-        }
-      }
-    }
-
-    if (!best || best.distance > 8) return null
-
-    const mapIndex = this.getMapIndexForDomCell(table, best.cell as HTMLTableCellElement) ?? 0
-    return {
-      kind: 'column',
-      placement: best.placement,
-      table,
-      cell: best.cell,
-      lineX: best.lineX,
-      lineY: tableRect.top,
-      mapIndex,
-    }
-  }
-
-  private getRowInsertTrigger(
-    table: HTMLTableElement,
-    clientY: number,
-    clientX: number,
-  ):
-    | (TableInsertIntent & {
-        lineX: number
-        lineY: number
-      })
-    | null {
-    const tableRect = table.getBoundingClientRect()
-    if (clientX < tableRect.left - 20 || clientX > tableRect.left + 4) return null
-
-    const rows = Array.from(table.rows) as HTMLTableRowElement[]
-    if (rows.length === 0) return null
-
-    let best: {
-      row: HTMLTableRowElement
-      placement: 'before' | 'after'
-      lineY: number
-      distance: number
-    } | null = null
-
-    for (const row of rows) {
-      const rect = row.getBoundingClientRect()
-      const innerPad = Math.max(8, rect.height * 0.28)
-      if (clientY > rect.top + innerPad && clientY < rect.bottom - innerPad) {
-        continue
-      }
-
-      const candidates = [
-        { placement: 'before' as const, lineY: rect.top, distance: Math.abs(clientY - rect.top) },
-        {
-          placement: 'after' as const,
-          lineY: rect.bottom,
-          distance: Math.abs(clientY - rect.bottom),
-        },
-      ]
-      for (const candidate of candidates) {
-        if (!best || candidate.distance < best.distance) {
-          best = { row, ...candidate }
-        }
-      }
-    }
-
-    if (!best || best.distance > 8) return null
-
-    const cell = best.row.cells[0] as HTMLElement | undefined
-    if (!cell) return null
-
-    const mapIndex = this.getMapRowIndexForDomRow(table, best.row) ?? best.row.rowIndex
-
-    return {
-      kind: 'row',
-      placement: best.placement,
-      table,
-      cell,
-      lineX: tableRect.left,
-      lineY: best.lineY,
-      mapIndex,
-    }
-  }
-
-  private resolveInsertAnchorCell(intent: TableInsertIntent): HTMLElement {
-    if (intent.kind === 'row') {
-      return (this.collectDomCellsInMapRow(intent.table, intent.mapIndex)[0] as HTMLElement | undefined) ?? intent.cell
-    }
-    return (this.collectDomCellsInMapColumn(intent.table, intent.mapIndex)[0] as HTMLElement | undefined) ?? intent.cell
-  }
-
-  private handleTableInsertClick = (event: MouseEvent) => {
-    event.preventDefault()
-    event.stopPropagation()
-
-    const intent = this.tableInsertIntent
-    if (!intent) return
-
-    const command =
-      intent.kind === 'column'
-        ? intent.placement === 'before'
-          ? 'addColumnBefore'
-          : 'addColumnAfter'
-        : intent.placement === 'before'
-          ? 'addRowBefore'
-          : 'addRowAfter'
-
-    // 整表块选中时插入行列：不把选区打进单元格，避免图2「强制锁定单格」
-    if (this.isTableBlockSelected()) {
-      const chain = this.editor.chain().focus()
-      if (typeof chain[command] === 'function') {
-        chain[command]().run()
-      }
-      this.hideTableInsertAffordance()
-      return
-    }
-
-    const anchorCell = this.resolveInsertAnchorCell(intent)
-    const rect = anchorCell.getBoundingClientRect()
-    const pos = this.editorView.posAtCoords({
-      left: rect.left + rect.width / 2,
-      top: rect.top + rect.height / 2,
-    })
-    if (pos) {
-      const selection = TextSelection.near(this.editorView.state.doc.resolve(pos.pos))
-      this.editorView.dispatch(this.editorView.state.tr.setSelection(selection))
-    }
-
-    const chain = this.editor.chain().focus()
-    if (typeof chain[command] === 'function') {
-      chain[command]().run()
-    }
-    this.hideTableInsertAffordance()
   }
 
   private handlePointerTrackMove = (event: MouseEvent) => {
@@ -3578,6 +1918,12 @@ class BlockHandleView {
       return
     }
 
+    // 指针停在表格外围 chrome（功能条/圆点/插入按钮）时，块手柄让位给表格交互。
+    if ((event.target as HTMLElement | null)?.closest?.('.be-table-chrome')) {
+      this.hideHandleImmediately()
+      return
+    }
+
     // Check if mouse is near the editor (including gutter)
     const buffer = 50
     if (
@@ -3590,8 +1936,6 @@ class BlockHandleView {
       this.hoveredTableDom = null
       this.lastTablePointer = null
       this.hideTableBlockHandle()
-      this.hideTableChromeLayers()
-      this.hideTableInsertAffordance()
       return
     }
 
@@ -3605,8 +1949,6 @@ class BlockHandleView {
       this.hoveredTableDom = null
       this.lastTablePointer = null
       this.hideTableBlockHandle()
-      this.hideTableChromeLayers()
-      this.hideActiveTableInsertAffordance()
     }
 
     if (
@@ -3890,7 +2232,9 @@ class BlockHandleView {
         ? cellRect.top + Math.max(2, (cellRect.height - handleHeight) / 2)
         : this.getCellBlockVerticalCenter(tableCell, pos, handleHeight, cellRect, nodeDom)
 
-      top = Math.round(Math.max(cellRect.top + 2, Math.min(top, cellRect.bottom - handleHeight - 2)))
+      top = Math.round(
+        Math.max(cellRect.top + 2, Math.min(top, cellRect.bottom - handleHeight - 2)),
+      )
 
       left = this.resolveTableCellHandleLeft(tableCell, handleWidth)
 
@@ -4247,29 +2591,6 @@ class BlockHandleView {
     this.tableBlockHandleEl.remove()
     this.menu.remove()
     this.dropIndicator.remove()
-    this.tableInsertButton.remove()
-    this.tableInsertIndicator.remove()
-    this.tableInsertTooltip.remove()
-    this.tableColumnTriggerLayer.remove()
-    this.tableRowTriggerLayer.remove()
-    this.clearAxisSelectionChrome()
-    this.tableColumnAxisBar.remove()
-    this.tableRowAxisBar.remove()
-    this.tableInsertButton.removeEventListener('click', this.handleTableInsertClick)
-    this.tableColumnTriggerLayer.removeEventListener('mousemove', this.handleTableTriggerMove)
-    this.tableColumnTriggerLayer.removeEventListener(
-      'mousedown',
-      this.handleTableTriggerMouseDown,
-      true,
-    )
-    this.tableColumnTriggerLayer.removeEventListener('click', this.handleTableTriggerClick, true)
-    this.tableRowTriggerLayer.removeEventListener('mousemove', this.handleTableTriggerMove)
-    this.tableRowTriggerLayer.removeEventListener(
-      'mousedown',
-      this.handleTableTriggerMouseDown,
-      true,
-    )
-    this.tableRowTriggerLayer.removeEventListener('click', this.handleTableTriggerClick, true)
     this.element.removeEventListener('dragstart', this.handleDragStart)
     this.element.removeEventListener('dragend', this.handleDragEnd)
     this.tableBlockHandleEl.removeEventListener('dragstart', this.handleDragStart)
@@ -4280,9 +2601,6 @@ class BlockHandleView {
     document.removeEventListener('drop', this.handleDrop, true)
     document.removeEventListener('mousedown', this.handleGlobalPointerDown, true)
     document.removeEventListener('keydown', this.handleKeyDown)
-    document.removeEventListener('mousedown', this.handleSuppressEditorPointer, true)
-    document.removeEventListener('click', this.handleSuppressEditorPointer, true)
-    document.removeEventListener('mouseup', this.handleSuppressEditorPointer, true)
     document.removeEventListener('mousemove', this.handlePointerTrackMove, true)
     document.removeEventListener('mouseup', this.handlePointerTrackEnd, true)
     window.removeEventListener('blur', this.handlePointerTrackEnd)

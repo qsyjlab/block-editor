@@ -158,21 +158,21 @@
 
 ## 5. 初始问题记录
 
-| 行为ID | 优先级 | 问题 | 当前表现 | 期望 |
-| --- | --- | --- | --- | --- |
-| EXP-001 | P0 | Markdown 表格导出异常 | 已修复（2026-09-14）：表格按 GFM 导出，任务列表勾选框保留；真实合并单元格/嵌套表格保留原始 HTML（结构无损降级） | 导出为 GFM Markdown 表格 |
-| EXP-002 | P0 | PDF 导出空白 | 已修复（2026-09-14）：e2e 下载校验 PDF 含 DCTDecode 渲染图像流且体积正常 | PDF 包含正文、表格、标题且颜色可读 |
-| EXP-003 | P0 | 复制与导出样式行为不一致 | 未处理：编辑器显示、复制、导出结果差异大 | 允许样式降级，但结构语义一致 |
-| EXP-004 | P1 | 导出与再导入缺少闭环验证 | 已修复（2026-09-14）：单测+e2e 均覆盖 Markdown 导出→再导入后表格仍为表格节点 | 建立 Markdown 导出后再导入回归 |
-| BHI-001 | P0 | 纯文本块类型图标错误 | 已修复（2026-05-27）：paragraph 独立图标 | 已改为独立正文/文本图标 |
-| BHI-002 | P0 | 表格单元格点击误弹普通工具栏 | 点击单元格即出现普通文本工具栏 | 已限制空选区点击不弹表格工具栏，文本选区才弹工具栏 |
-| BHI-003 | P0 | 表格内部无法呼出与普通行一致的 block-handle 行为 | 表格内部段落和表格级 handle 行为混杂 | 表格内部编辑与表格级 handle 分层 |
-| BHI-004 | P0 | 表格后无法继续插入内容 | 表格后没有稳定可输入区域 | 已让插入/转换表格后保留后续空段落 |
-| BHI-005 | P1 | 表格行列插入交互缺少飞书式反馈 | 行列插入位置不清晰或误触菜单 | 显示明确行/列插入位置和表格级菜单入口 |
-| BHI-006 | P0 | 表格单元格/文本/整表状态未分层 | 单击、文本选择、单元格选择、整表选择容易触发同一套工具栏 | 单元格编辑、文本 toolbar、表格 toolbar、整表菜单分别触发 |
-| BHI-007 | P0 | 表格级菜单缺少飞书 2-6 图中的分组能力 | 当前表格 handle 菜单仍偏普通块操作 | 表格级菜单按同步块/缩进、剪切复制删除、分享模板链接、标题行列/均分列宽、在下方添加分组 |
-| BHI-008 | P1 | 表格行列插入控制点缺失或反馈不完整 | hover 时无法清晰看到插入行/列位置 | 已实现表格外沿 trigger 区域、蓝色行列反馈线和 tooltip |
-| BHI-009 | P0 | 表格热区与插入 trigger 概念混用 | 原实现把点/边缘/插入 trigger 混为一套交互 | 行列侧边热区负责选择，热区交点/边界负责插入 |
+| 行为ID  | 优先级 | 问题                                             | 当前表现                                                                                                        | 期望                                                                                   |
+| ------- | ------ | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| EXP-001 | P0     | Markdown 表格导出异常                            | 已修复（2026-09-14）：表格按 GFM 导出，任务列表勾选框保留；真实合并单元格/嵌套表格保留原始 HTML（结构无损降级） | 导出为 GFM Markdown 表格                                                               |
+| EXP-002 | P0     | PDF 导出空白                                     | 已修复（2026-09-14）：e2e 下载校验 PDF 含 DCTDecode 渲染图像流且体积正常                                        | PDF 包含正文、表格、标题且颜色可读                                                     |
+| EXP-003 | P0     | 复制与导出样式行为不一致                         | 未处理：编辑器显示、复制、导出结果差异大                                                                        | 允许样式降级，但结构语义一致                                                           |
+| EXP-004 | P1     | 导出与再导入缺少闭环验证                         | 已修复（2026-09-14）：单测+e2e 均覆盖 Markdown 导出→再导入后表格仍为表格节点                                    | 建立 Markdown 导出后再导入回归                                                         |
+| BHI-001 | P0     | 纯文本块类型图标错误                             | 已修复（2026-05-27）：paragraph 独立图标                                                                        | 已改为独立正文/文本图标                                                                |
+| BHI-002 | P0     | 表格单元格点击误弹普通工具栏                     | 点击单元格即出现普通文本工具栏                                                                                  | 已限制空选区点击不弹表格工具栏，文本选区才弹工具栏                                     |
+| BHI-003 | P0     | 表格内部无法呼出与普通行一致的 block-handle 行为 | 表格内部段落和表格级 handle 行为混杂                                                                            | 表格内部编辑与表格级 handle 分层                                                       |
+| BHI-004 | P0     | 表格后无法继续插入内容                           | 表格后没有稳定可输入区域                                                                                        | 已让插入/转换表格后保留后续空段落                                                      |
+| BHI-005 | P1     | 表格行列插入交互缺少飞书式反馈                   | 行列插入位置不清晰或误触菜单                                                                                    | 显示明确行/列插入位置和表格级菜单入口                                                  |
+| BHI-006 | P0     | 表格单元格/文本/整表状态未分层                   | 单击、文本选择、单元格选择、整表选择容易触发同一套工具栏                                                        | 单元格编辑、文本 toolbar、表格 toolbar、整表菜单分别触发                               |
+| BHI-007 | P0     | 表格级菜单缺少飞书 2-6 图中的分组能力            | 当前表格 handle 菜单仍偏普通块操作                                                                              | 表格级菜单按同步块/缩进、剪切复制删除、分享模板链接、标题行列/均分列宽、在下方添加分组 |
+| BHI-008 | P1     | 表格行列插入控制点缺失或反馈不完整               | hover 时无法清晰看到插入行/列位置                                                                               | 已实现表格外沿 trigger 区域、蓝色行列反馈线和 tooltip                                  |
+| BHI-009 | P0     | 表格热区与插入 trigger 概念混用                  | 原实现把点/边缘/插入 trigger 混为一套交互                                                                       | 行列侧边热区负责选择，热区交点/边界负责插入                                            |
 
 ## 6. 执行日志
 
@@ -335,7 +335,7 @@
   4. 点击表级手柄产生 CellSelection + 打开块菜单；菜单开启期间 mousemove 短路，Esc 只关菜单不清表格选中态，块手柄无法回归。
   5. UI 层根 z=240000 低于表格 chrome（240100/240110）：表格工具栏展开的下拉菜单被透明热区层遮挡无法点击。
   6. 空闲手柄 opacity:0 仍保留盒模型，干扰自动化命中测试与 .first() 选择。
-  7. 5月重构后块菜单项类名为 be-block-handle-insert-*-btn，e2e helper 的 .menu-item 选择器失效；H3.2/H3.3 的裸 .first() 会匹配常驻 display:none 的块菜单。
+  7. 5月重构后块菜单项类名为 be-block-handle-insert-\*-btn，e2e helper 的 .menu-item 选择器失效；H3.2/H3.3 的裸 .first() 会匹配常驻 display:none 的块菜单。
 - 代码改动：
   - block-handle.ts：空闲手柄 visibility:hidden；表级手柄 z 240110；mousemove 手柄短路提前；getTableFromPoint 内容块命中不回退；表格选中 guard 放宽（hover 表格外块时让位）；新增 Esc 行为（关块菜单 + 清理 CellSelection/NodeSelection 表格选中态，对齐飞书）。
   - layer-root.ts：UI 层根 z 240000 -> 240300（高于全部表格 chrome）。
@@ -571,3 +571,66 @@
   - 关键坑：layer 的 mousemove 冒泡监听（handleTableTriggerMove）首行 stopPropagation，window 冒泡阶段监听收不到真实拖动事件——拖拽监听改挂 window 捕获阶段；handleTableTriggerClick 的 zone 立即激活分支移除（避免拖后重选）；元素级绑定删除（layer 捕获 stopPropagation 会阻断 descent，元素监听永远不触发）。
 - 验证（真实拖拽）：行2→行4 后（项目 1→4）、列2→列4（值 1→3）均正确重排，指示线出现；点击边条选中语义保留；权威 e2e 全量 41/41 全绿；单测 48/48；tsc 0 错误。
 - 文档更新：`docs/todo/current.md`。
+
+### 2026-12-03 表格交互 v3：按飞书截图全量重写
+
+- 任务ID：BHI-TABLE-V3（用户反馈：公式化 hover 灰框/插入点/点击选中全部与飞书不一致，且夹杂旧实现 bug）
+- 状态变更：doing -> review
+- 目标定义：
+  1. 悬停表格只出现飞书式上/左浅灰功能条 + 网格线圆点，不再有整表灰描边；
+  2. 圆点/加号按边界插入行列，光标与选区不跳；
+  3. 点击功能条选中整行/整列（蓝条 + 淡蓝蒙层），Shift 扩展，拖动重排；
+  4. 旧 `block-handle.ts` 表格边缘代码与旧 CSS 全量删除，只保留一套实现。
+- 阶段计划：
+  - [x] P1 新增 `table-interaction` 控制器：几何（TableMap 边界）、单 overlay chrome、悬停功能条/圆点；
+  - [x] P2 插入：圆点/加号 → `addColumn/addRow`（网格线语义），插入后选区映射恢复；
+  - [x] P3 选中：功能条点击/Shift 扩展/拖动重排 + 蓝色行列条 + 淡蓝选中；
+  - [x] P4 `EditorCore` 注册扩展；删除旧 trigger layer / insert dot / axis zone / tooltip / 选中条代码与 CSS；
+  - [x] P5 表格基础样式对齐飞书（无外框、1px 内网格、表头透明、行高约 41px）；
+  - [x] P6 e2e 新增 H4.19~H4.23 并全量回归；文档同步。
+- 代码改动：
+  - `packages/editor/src/extensions/table-interaction/*` 重写（geometry/chrome/controller/insertion/selection/types）；
+  - `packages/editor/src/styles/table-interaction.css` 重写并由 `styles/index.css` 引入；
+  - `EditorCore` 注册 `TableInteraction`（i18n 复用 toolbar.addRowBefore/addColumnBefore）；
+  - `block-handle.ts` 删除全部表格边缘 chrome 逻辑（4301 → 约 2600 行）；
+  - `styles/index.css` 删除旧表格 chrome 样式并替换表格基础样式。
+- 验证命令：
+  - `pnpm --filter @block-editor/editor test`
+  - `pnpm --filter block-editor-playground test:e2e`
+  - 真实浏览器探针（Playwright）：hover/插入/选列/选行/Shift 多选/重排/列宽/合并单元格/滚动隐藏/光标保持。
+- 验证结果：
+  - 单测 53/53 通过；tsc 0 错误；eslint 0 error（仅既有 warning）。
+  - e2e 47/49 通过；5 条新增表格用例 H4.19~H4.23 全绿。
+  - 仅剩 2 条失败为基线既有问题（已用 `git stash` 在 HEAD 复跑确认）：H2.16 选区一致性、EXP-002 PDF 导出下载超时。
+  - 真实浏览器验证：悬停功能条/圆点、插入行/列（含首尾边界与合并单元格）、选列/选行、Shift 多选列、拖动重排、列宽拖拽、滚动隐藏、插入后光标保持均通过。
+- 风险与待办：
+  1. 合并单元格内部网格线插入沿用 prosemirror-tables 的跨度扩展规则；
+  2. 圆点命中区在表格外侧（表格新增 24px 上边距，避免压住上一段文本）。
+
+### 2026-12-04 表格 chrome 跟随 / 外框 / 圆点 hover（用户反馈第二批）
+
+- 任务ID：BHI-TABLE-V3-FOLLOWUP
+- 状态变更：doing -> review
+- 问题：
+  1. 文档内容变化把表格整体挤下去后，悬停层仍停在旧坐标（overlay 偏移）；
+  2. 表格最外层缺少 1px 外框（飞书参考图右/下外缘有细线）；
+  3. 圆点 hover 只变色、不放大，与飞书不一致。
+- 代码改动：
+  - `table-interaction-controller.ts`：新增 `scheduleHoverResync()`（plugin.update + ResizeObserver，按 `lastPoint` 重新 `elementFromPoint` 刷新功能条/圆点）与 `scheduleSelectionSync()`；
+  - `styles/index.css`：表格恢复 1px `#dee0e3` 外框，`box-sizing: border-box` 保证宽度不溢出；
+  - `styles/table-interaction.css`：圆点 hover `scale(1.6)` + 颜色过渡。
+- 验证：
+  - 真实浏览器：表格位移 295→340 时功能条保持 `tableTop - 10`；圆点 hover 6.8px 主题色；外框 `1px solid rgb(222,224,227)`；
+  - e2e `H2.3 / H3.11 / H3.14 / H4.19~H4.23` 全绿；tsc 0 错误。
+
+### 2026-12-04 插入点 UI 对齐飞书（用户截图对比第二批）
+
+- 任务ID：BHI-TABLE-V3-INSERT-UI
+- 状态变更：doing -> review
+- 问题：当前插入点是白色圆角方块 + 浏览器原生 `title` tooltip，且没有插入预览线；飞书为蓝色圆形 `+`、贯穿表格的蓝色插入线、深色气泡 tooltip。
+- 代码改动：
+  - `table-chrome-view.ts`：新增 `insert-line` / `insert-tooltip`；移除 `title`；tooltip 仅在悬停 `+` 时显示；
+  - `table-geometry.ts`：`+` 移到功能条外侧正上方/左侧，新增 `insertLineRectOf()`；
+  - `table-interaction.css`：32px 蓝色圆形按钮、2px 插入线、深色 tooltip（含箭头）；
+  - i18n：toolbar 新增 `insertRow/insertColumn`（插入行/插入列），`EditorCore` 改为传入。
+- 验证：真实浏览器截图对比一致；e2e H4.20 增加圆形按钮/tooltip/插入线断言；H2.3、H3.11、H3.14、H4.19~H4.23 全绿。

@@ -42,6 +42,7 @@ import { ImagePasteUpload } from '../extensions/ImagePasteUpload'
 import { BlockMultiSelect } from '../extensions/BlockMultiSelect'
 import { BlockAnchor, generateBlockId } from '../extensions/BlockAnchor'
 import { TableRangeSelection } from '../extensions/TableRangeSelection'
+import { TableInteraction } from '../extensions/table-interaction'
 import { TableIndent } from '../extensions/TableIndent'
 import { VersionHistoryManager } from './VersionHistory'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -212,6 +213,12 @@ export class EditorCore {
         resizable: true,
       }),
       TableRangeSelection,
+      TableInteraction.configure({
+        i18n: {
+          insertRow: this.i18n.toolbar.insertRow,
+          insertColumn: this.i18n.toolbar.insertColumn,
+        },
+      }),
       TableIndent,
       TableRow,
       TableHeader,

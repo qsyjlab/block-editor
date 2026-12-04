@@ -1,59 +1,44 @@
 import type { EditorView } from 'prosemirror-view'
-import type { Command, Selection, Transaction } from 'prosemirror-state'
-import { TextSelection } from 'prosemirror-state'
-import {
-  addColumnAfter,
-  addColumnBefore,
-  addRowAfter,
-  addRowBefore,
-} from 'prosemirror-tables'
-import { cellDomPos } from './table-geometry'
+import { addColumn, addRow, type TableRect } from 'prosemirror-tables'
+import type { TableAxis } from './types'
+import type { TableContext } from './table-geometry'
+import { restoreSelectionAfterInsert } from './table-selection'
 
-function anchorCell(table: HTMLTableElement, axis: 'row' | 'column', boundary: number): HTMLTableCellElement | null {
-  if (axis === 'row') {
-    const rowIndex = Math.max(0, Math.min(table.rows.length - 1, boundary === table.rows.length ? boundary - 1 : boundary))
-    return (table.rows[rowIndex]?.cells[0] as HTMLTableCellElement | undefined) ?? null
-  }
-  const row = table.rows[0]
-  if (!row) return null
-  const col = Math.max(0, Math.min(row.cells.length - 1, boundary === row.cells.length ? boundary - 1 : boundary))
-  return (row.cells[col] as HTMLTableCellElement | undefined) ?? null
-}
-
+/**
+ * 在指定网格线插入一行/一列。
+ * boundary 为 0..width（或 0..height），与飞书插入点的语义一致：
+ * 0 = 第一列/行之前，width = 最后一列/行之后。
+ */
 export function insertTableAxis(
   view: EditorView,
-  table: HTMLTableElement,
-  axis: 'row' | 'column',
+  ctx: TableContext,
+  axis: TableAxis,
   boundary: number,
-  placement: 'before' | 'after',
 ): boolean {
-  const cell = anchorCell(table, axis, boundary)
-  if (!cell) return false
-  const pos = cellDomPos(view, cell)
-  if (pos === null) return false
-  const originalSelection: Selection = view.state.selection
-  const anchorPos = Math.min(pos + 1, view.state.doc.content.size)
-  const tempState = view.state.apply(
-    view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(anchorPos))),
-  )
-  const command: Command =
-    axis === 'column'
-      ? placement === 'before'
-        ? addColumnBefore
-        : addColumnAfter
-      : placement === 'before'
-        ? addRowBefore
-        : addRowAfter
+  const limit = axis === 'column' ? ctx.map.width : ctx.map.height
+  const target = Math.max(0, Math.min(limit, Math.round(boundary)))
 
-  const captured: Transaction[] = []
-  const accepted = command(tempState, (transaction: Transaction) => {
-    captured.push(transaction)
-  })
-  const tr = captured[0]
-  if (!accepted || !tr) return false
-  const mapped = originalSelection.map(tr.doc, tr.mapping)
-  tr.setSelection(mapped)
+  const rect: TableRect = {
+    map: ctx.map,
+    tableStart: ctx.pos + 1,
+    table: ctx.node,
+    left: 0,
+    right: ctx.map.width,
+    top: 0,
+    bottom: ctx.map.height,
+  }
+
+  const hadFocus = view.hasFocus()
+  const tr = view.state.tr
+  try {
+    if (axis === 'column') addColumn(tr, rect, target)
+    else addRow(tr, rect, target)
+  } catch {
+    return false
+  }
+
+  restoreSelectionAfterInsert(view, tr)
   view.dispatch(tr)
-  view.focus()
+  if (hadFocus) view.focus()
   return true
 }

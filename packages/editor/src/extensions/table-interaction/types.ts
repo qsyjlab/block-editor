@@ -1,24 +1,23 @@
-import type { EditorView } from 'prosemirror-view'
-import type { Editor } from '@tiptap/core'
-
 export type TableAxis = 'row' | 'column'
 
-export interface TableBoundaryHit {
+/** 表格几何快照：只描述 DOM 坐标，不含 ProseMirror 内部结构。 */
+export interface TableMetrics {
   table: HTMLTableElement
-  axis: TableAxis
-  /** 0-based row/column boundary; 0 = before first row/column */
-  boundary: number
-  placement: 'before' | 'after'
-  lineX: number
-  lineY: number
-  plusX: number
-  plusY: number
+  /** 表格节点在文档中的起始位置 */
+  pos: number
+  rect: DOMRect
+  /** 长度 = 表宽 + 1，单位 px（含合并单元格的插值边界） */
+  columnBoundaries: number[]
+  /** 长度 = 表高 + 1，单位 px */
+  rowBoundaries: number[]
+  firstRowRect: DOMRect
+  firstColumnWidth: number
 }
 
-export interface TableEdgeHit {
-  table: HTMLTableElement
+/** 插入点：boundary 为 0..width（或 0..height），表示在第 boundary 条网格线上插入。 */
+export interface TableBoundaryHit {
   axis: TableAxis
-  index: number
+  boundary: number
 }
 
 export interface TableChromeI18n {
@@ -26,8 +25,9 @@ export interface TableChromeI18n {
   insertColumn: string
 }
 
-export interface TableInteractionContext {
-  view: EditorView
-  editor: Editor
-  i18n: TableChromeI18n
+export interface TableChromeRect {
+  left: number
+  top: number
+  width: number
+  height: number
 }

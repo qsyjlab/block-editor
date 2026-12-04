@@ -55,6 +55,8 @@ export const zhCN: EditorI18n = {
     addComment: '添加评论',
     findReplace: '查找替换',
     tableToolbar: '表格工具栏',
+    insertRow: '插入行',
+    insertColumn: '插入列',
     tableBackgroundColor: '单元格背景',
     tableColumnOperations: '列操作',
     tableRowOperations: '行操作',

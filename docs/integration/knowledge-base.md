@@ -364,6 +364,8 @@ G11 状态：决策已定；auth-zero 侧按此配置落地后即可关闭。
 
 验证：H4.19/H4.20；表格 hover 视觉只出现当前边缘的加号和插入线，不再满表圆点/蓝条。
 
+> 2026-12-03 更新：表格边缘 chrome 已全量重写为 `.be-table-chrome*` 单一实现（`table-interaction` 扩展），旧的 `.be-table-insert-control / .be-table-insert-dot / .be-table-axis-zone / .be-table-trigger-layer` 已从代码与样式中删除；以上小节仅作历史排障记录，新实现见 `docs/developer/table-interaction-rewrite.md`。
+
 > 后续如果继续追求飞书完整交互，建议把表格 chrome 抽成独立 `TableInteractionController` 状态机（hover/axis/insert/selection 四态），而不是继续在 `block-handle.ts` 里叠逻辑。
 
 ### 7.17 表格视觉对齐飞书（2026-06-03）
@@ -426,4 +428,4 @@ rm -rf micro-apps/knowledge-manager/.output/.vite \
 # 重启 knowledge-manager dev
 ```
 
-重启后表格 CSS/交互才会真正使用新包。排查时先确认页面加载的 `@block-editor/editor/dist/style.css` 中已有最新规则（例如 `.be-table-insert-dot { display: none }`）。
+重启后表格 CSS/交互才会真正使用新包。排查时先确认页面加载的 `@block-editor/editor/dist/style.css` 中已有最新规则（例如 `.be-table-chrome__band { display: none }`）。

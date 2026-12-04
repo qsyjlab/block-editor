@@ -1,79 +1,167 @@
-/* 飞书式表格交互：单 overlay，只在边缘出现 */
-.be-table-interaction {
+/* 飞书式表格 chrome：上/左功能条 + 边界圆点 + 插入按钮 + 行列选中条 */
+.be-table-chrome {
+  --be-table-chrome-band: color-mix(in srgb, var(--text-color, #1f2329) 5%, transparent);
+  --be-table-chrome-band-hover: color-mix(in srgb, var(--text-color, #1f2329) 9%, transparent);
+  --be-table-chrome-dot: color-mix(in srgb, var(--text-color, #1f2329) 26%, transparent);
+  --be-table-chrome-border: color-mix(in srgb, var(--text-color, #1f2329) 12%, transparent);
+  --be-table-chrome-accent: var(--primary-color, #3370ff);
   position: fixed;
   inset: 0;
-  z-index: 240210;
+  z-index: 1;
   pointer-events: none;
 }
 
-.be-table-interaction__edge-bar {
-  position: fixed;
+.be-table-chrome__band {
+  position: absolute;
+  display: none;
+  background: var(--be-table-chrome-band);
+  pointer-events: auto;
+}
+
+.be-table-chrome__band--top {
+  border-radius: 3px 3px 0 0;
+}
+
+.be-table-chrome__band--left {
+  border-radius: 3px 0 0 3px;
+}
+
+.be-table-chrome__band-hover {
+  position: absolute;
+  display: none;
+  border-radius: 2px;
+  background: var(--be-table-chrome-band-hover);
+  pointer-events: none;
+}
+
+.be-table-chrome__dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.be-table-chrome__dot {
+  position: absolute;
+  display: block;
+  padding: 0;
+  border: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary-color) 74%, transparent);
-  pointer-events: none;
+  background: var(--be-table-chrome-dot);
+  pointer-events: auto;
+  cursor: pointer;
+  transform: scale(1);
+  transform-origin: center;
+  transition:
+    background-color 0.12s ease,
+    transform 0.12s ease;
 }
 
-.be-table-interaction__insert-line {
-  position: fixed;
+/* 4px 圆点太难点中：用伪元素把命中热区扩到 14px */
+.be-table-chrome__dot::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
   border-radius: 999px;
-  background: var(--primary-color);
-  pointer-events: none;
 }
 
-.be-table-interaction__insert-plus {
-  position: fixed;
-  width: 22px;
-  height: 22px;
+/* 对齐飞书：悬停时圆点变主题色并放大 */
+.be-table-chrome__dot:hover {
+  background: var(--be-table-chrome-accent);
+  transform: scale(1.6);
+}
+
+.be-table-chrome__insert {
+  position: absolute;
+  display: none;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--primary-color) 34%, var(--border-color));
+  border: 0;
   border-radius: 999px;
-  background: var(--paper-bg);
-  color: var(--primary-color);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
+  background: var(--be-table-chrome-accent);
+  color: #ffffff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--be-table-chrome-accent) 38%, transparent);
   pointer-events: auto;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--text-color) 12%, transparent);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    filter 0.12s ease;
 }
 
-.be-table-interaction__insert-plus:hover {
-  border-color: var(--primary-color);
-  background: color-mix(in srgb, var(--primary-color) 6%, var(--paper-bg));
+.be-table-chrome__insert svg {
+  width: 18px;
+  height: 18px;
 }
 
-.be-table-interaction__tooltip {
-  position: fixed;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: var(--tooltip-bg);
-  color: var(--tooltip-text);
-  font-size: 11px;
-  line-height: 1.4;
-  white-space: nowrap;
+.be-table-chrome__insert:hover {
+  transform: scale(1.05);
+  filter: brightness(1.06);
+}
+
+/* 插入预览线：飞书为贯穿表格的蓝色细线 */
+.be-table-chrome__insert-line {
+  position: absolute;
+  display: none;
+  border-radius: 1px;
+  background: var(--be-table-chrome-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--be-table-chrome-accent) 26%, transparent);
   pointer-events: none;
 }
 
-/* 插入/聚焦表格时给顶部工具栏留出滚动余量，避免表格被裁切 */
-.editor-scroll-area,
-.doc-scroll,
-[data-be-scroll-container] {
-  scroll-padding-top: 84px;
+/* 插入按钮 tooltip（深色气泡 + 下方箭头） */
+.be-table-chrome__insert-tooltip {
+  position: absolute;
+  display: none;
+  z-index: 2;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--tooltip-bg, #1f2329);
+  color: var(--tooltip-text, #ffffff);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
 }
 
-/* v2 唯一实现：旧 table chrome 一律不渲染（防止残留层/旧包样式漏出） */
-.be-table-trigger-layer,
-.be-table-insert-control,
-.be-table-insert-indicator,
-.be-table-insert-tooltip,
-.be-table-insert-dot,
-.be-table-axis-bar {
-  display: none !important;
+.be-table-chrome__insert-tooltip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--tooltip-bg, #1f2329);
+  transform: translateX(-50%) rotate(45deg);
 }
-.be-table-interaction__hover-frame {
-  position: fixed;
-  border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+
+.be-table-chrome__insert-tooltip[data-placement='top']::after {
+  bottom: -3px;
+}
+
+.be-table-chrome__insert-tooltip[data-placement='bottom']::after {
+  top: -3px;
+}
+
+.be-table-chrome__selection {
+  position: absolute;
+  display: none;
+  background: var(--be-table-chrome-accent);
+  pointer-events: none;
+}
+
+.be-table-chrome__selection--column {
+  border-radius: 2px 2px 0 0;
+}
+
+.be-table-chrome__selection--row {
+  border-radius: 2px 0 0 2px;
+}
+
+.be-table-chrome__reorder-line {
+  position: absolute;
+  display: none;
   border-radius: 2px;
+  background: var(--be-table-chrome-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--be-table-chrome-accent) 22%, transparent);
   pointer-events: none;
 }

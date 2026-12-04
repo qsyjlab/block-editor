@@ -13,7 +13,7 @@
 | 单元格 padding | 8px                                                                     |
 | 字号 / 行高    | 12px / 21.6px                                                           |
 | 单元格边框     | 上/右/下 1px `#dee0e3`，左 0                                            |
-| 外框           | 无                                                                      |
+| 外框           | 1px `#dee0e3`（与内网格同色）                                           |
 | 表头底色       | 透明                                                                    |
 | 布局           | `table-layout: fixed`、`border-collapse: separate`、`border-spacing: 0` |
 
@@ -216,27 +216,41 @@ type TableChromeState =
 
 ---
 
-## 11. 当前实施状态（2026-06-03）
+## 11. 当前实施状态（2026-12-03，v3 全量重写）
 
-已落地 Phase 1–4 的核心部分：
+目标行为以飞书文档表格截图为准：
 
-- 新增 kebab-case 模块：
+- 悬停表格：上/左出现 10px 浅灰功能条 + 每条网格线外侧的 4px 圆点（不再有整表灰色描边）；
+- 悬停圆点：在网格线外侧出现飞书式蓝色圆形 `+`（白色加号），悬停 `+` 显示深色 tooltip「插入列/插入行」；
+- 悬停圆点/`+`：同时显示贯穿表格的蓝色插入预览线（列 = 竖线，行 = 横线）；
+- 点击圆点或 `+`：在该网格线插入行/列（`TableMap` 语义，支持合并单元格），光标/选区保持不变；
+- 点击上/左功能条：选中整列/整行，列头/行头显示蓝色条，整行整列淡蓝蒙层；
+- Shift + 点击：扩展到多行/多列；
+- 拖动功能条 ≥6px：重排行/列（保留 BHI-015 能力），拖动时显示落点指示线；
+- 滚动 / resize / 模态 / 失焦：立即收起悬停层；行列选中蓝条随滚动重定位；
+- 文档内容变化导致表格位移（输入、协同、图片加载）时，悬停层按最后一次指针位置重新解析并跟随表格，不会停留在旧坐标；
+- 圆点 hover：变主题色并放大 1.6 倍（对齐飞书）；
+- 表格外框始终为 1px `#dee0e3`，与内部网格同色；
+- 只读模式下不渲染任何表格 chrome。
+
+落地内容：
+
+- `EditorCore` 注册 `TableInteraction` 扩展（不再有 `tableChrome` flag）；
+- 新模块（kebab-case）：
   - `packages/editor/src/extensions/table-interaction/table-interaction.ts`
-  - `table-interaction-controller.ts`
-  - `table-geometry.ts`
-  - `table-chrome-view.ts`
-  - `table-insertion.ts`
-  - `table-selection.ts`
+  - `table-interaction-controller.ts`（单一状态机 + window capture 事件）
+  - `table-geometry.ts`（`TableMap` + DOM rect 边界/命中/插入点）
+  - `table-chrome-view.ts`（单 overlay：功能条/圆点/`+`/选中条/重排线）
+  - `table-insertion.ts`（`addColumn`/`addRow` 按网格线插入 + 选区恢复）
+  - `table-selection.ts`（行列 CellSelection、选区信息、插入后选区恢复）
   - `types.ts`
-- 新增 `styles/table-interaction.css`；
-- `EditorCore` 默认 `tableChrome: 'next'`，旧实现可通过 `tableChrome: 'legacy'` 回退；
-- 新控制器已接管：上/左边缘 hover、行/列边界 `+`、行列插入（保留原选区）、行/列选择条与拖拽；
-- 旧 `block-handle.ts` 表格边缘逻辑在 next 模式关闭，但尚未物理删除（Phase 5）；
-- e2e 60/60：新增 H4.19（插入行）、H4.20（插入列）、H4.21（行/列选择），H3.14/H4.2 已按新契约更新。
+- 新增 `styles/table-interaction.css` 并由 `styles/index.css` 引入；
+- 表格基础样式对齐飞书：1px 外框 + 1px `#dee0e3` 内网格、表头透明、`border-collapse: separate`、行高约 41px；
+- `block-handle.ts` 删除全部旧表格边缘逻辑（trigger layer / insert dot / axis zone / insert tooltip / 行列热区选中条），文件从 4301 行降至约 2600 行；
+- `styles/index.css` 删除对应旧样式；
+- 新增 e2e：H4.19（列插入）、H4.20（行插入）、H4.21（点击功能条选列/行）、H4.22（Shift 多选列）、H4.23（功能条拖拽重排）。
 
-Phase 5 剩余：删除旧 table trigger/axis/insert 代码与旧 CSS，迁移旧测试，并做一次飞书视觉回归。
-
-## 12. 表格工具栏契约（2026-06-03 产品确认）
+## 12. 表格工具栏契约（2026-06-03 产品确认，保持）
 
 产品确认：**光标在表格内就显示表格工具栏**（含单元格编辑态），不再要求必须先形成 CellSelection。
 
@@ -244,3 +258,22 @@ Phase 5 剩余：删除旧 table trigger/axis/insert 代码与旧 CSS，迁移�
 - 文本选区可以同时显示文本工具栏与表格工具栏；表格工具栏只负责表格上下文操作；
 - 块级整表选中（block-selection / 表格菜单打开）时仍隐藏表格工具栏，避免抢表级菜单；
 - H2.3/H2.21 按新契约更新：单击单元格即显示表格工具栏。
+
+## 13. 几何与命中细节（v3）
+
+- 边界来源：`TableMap` 决定行列数；首行单元格的 `colspan` 与每个 `<tr>` 首格的 `rowspan` 用于把 DOM 宽度/高度均分到被合并的网格线，缺失边界用相邻值插值。
+- 圆点圆心：列 = `(boundaryX, table.top - 14)`；行 = `(table.left - 14, boundaryY)`；视觉 4px，命中热区 14px。
+- 功能条：上 `table.top-10..table.top`，左 `table.left-10..table.left`；悬停时高亮当前列/行对应的条段。
+- `+` 位置：列 = 边界 x、位于功能条外侧正上方（底部距功能条 2px）；行 = 左侧功能条外、正对边界 y。`+` 为 32px 蓝色圆形按钮，悬停显示深色 tooltip；
+- 插入预览线：列 = `boundaryX ±1` 贯穿 `table.top..table.bottom`；行 = `boundaryY ±1` 贯穿 `table.left..table.right`；
+- `+` 外围 8px 与边界 ±12px 组成存活区，指针从圆点移动到 `+` 不会收起。
+- 悬停层重定位：每次 `plugin.update` 与 `ResizeObserver` 变化都会 `scheduleHoverResync()`，在 rAF 中用最后一次指针坐标重新 `elementFromPoint` 并刷新功能条/圆点，避免内容撑高后 overlay 停在旧位置。
+- 插入语义：`boundary` 为 0..width / 0..height；`0` 表示第一列/行之前，`width/height` 表示最后之后；直接调用 prosemirror-tables 的 `addColumn/addRow`，合并单元格按库规则扩展跨度。
+- 重排：mousedown 功能条即选中该行/列；移动 ≥6px 进入重排；目标索引按行列中心点计数；mouseup 提交 `moveTableRow/moveTableColumn({select:true})`。
+
+## 14. 已知边界
+
+- 合并单元格内部网格线的插入沿用 prosemirror-tables 规则（合并格扩大 colspan/rowspan），不额外拆分单元格；
+- 圆点位于表格外侧 14px，命中区会覆盖紧邻段落的一小条区域（与飞书一致，避免与功能条抢点击）；
+- 表格宽度仍为容器 100%，列宽拖拽由 Tiptap `Table.configure({resizable:true})` 提供；
+- 只读模式、模态弹窗打开、编辑器失焦时不展示 chrome。

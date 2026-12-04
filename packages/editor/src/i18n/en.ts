@@ -55,6 +55,8 @@ export const enUS: EditorI18n = {
     addComment: 'Add Comment',
     findReplace: 'Find / Replace',
     tableToolbar: 'Table Toolbar',
+    insertRow: 'Insert Row',
+    insertColumn: 'Insert Column',
     tableBackgroundColor: 'Cell Background',
     tableColumnOperations: 'Column Operations',
     tableRowOperations: 'Row Operations',

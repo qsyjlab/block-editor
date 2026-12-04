@@ -25,10 +25,9 @@ export const TableInteraction = Extension.create<TableInteractionOptions>({
         key: new PluginKey('tableInteraction'),
         view: (view) => {
           if (!options.enabled) return { destroy: () => undefined }
-          ;(window as any).__BE_TABLE_INTERACTION__ = 'v2'
           const controller = new TableInteractionController(view, this.editor, options.i18n)
           return {
-            update: () => undefined,
+            update: () => controller.update(),
             destroy: () => controller.destroy(),
           }
         },

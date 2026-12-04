@@ -51,6 +51,8 @@ export interface ToolbarI18n {
   addComment: string
   findReplace: string
   tableToolbar: string
+  insertRow: string
+  insertColumn: string
   tableBackgroundColor: string
   tableColumnOperations: string
   tableRowOperations: string

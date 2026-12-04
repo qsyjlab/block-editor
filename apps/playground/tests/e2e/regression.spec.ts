@@ -182,9 +182,7 @@ async function waitForVisible(locator: ReturnType<Page['locator']>, timeoutMs = 
 
 async function isBlockHandleVisible(page: Page) {
   return await page.evaluate(() => {
-    const handles = Array.from(
-      document.querySelectorAll<HTMLElement>('.be-block-handle'),
-    )
+    const handles = Array.from(document.querySelectorAll<HTMLElement>('.be-block-handle'))
     return handles.some((handle) => {
       const style = getComputedStyle(handle)
       return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0'
@@ -196,6 +194,14 @@ async function isBlockHandleVisible(page: Page) {
 // 空闲手柄为 visibility:hidden，选择器必须按用途区分，否则 .first() 会命中错误元素。
 const BLOCK_HANDLE_SELECTOR = '.be-block-handle:not(.be-block-handle--table-block)'
 const TABLE_HANDLE_SELECTOR = '.be-block-handle--table-block'
+
+async function getTableFirstColumnTexts(page: Page) {
+  return await page.evaluate(() => {
+    const table = document.querySelector('.ProseMirror table') as HTMLTableElement | null
+    if (!table) return [] as string[]
+    return Array.from(table.rows).map((row) => row.cells[0]?.textContent?.trim() || '')
+  })
+}
 
 function blockHandleLocatorFor(page: Page, targetSelector?: string) {
   return page.locator(
@@ -2429,6 +2435,240 @@ describe('regression e2e (H2)', () => {
     await selectTextInParagraph(page, '选中这段文本后尝试')
     await page.keyboard.press('ControlOrMeta+b')
     await expect(await page.locator('.ProseMirror strong').count()).toBeGreaterThan(0)
+
+    await page.close()
+  })
+
+  test('H4.19 表格 chrome：悬停只出现功能条与圆点，无旧实现残留', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-hover-chrome')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('Cannot resolve table box')
+
+    expect(await page.locator('.be-table-chrome__dot').count()).toBe(0)
+    await page.mouse.move(box.x + 60, box.y + 24)
+
+    await expect
+      .poll(async () => await page.locator('.be-table-chrome__band--top').isVisible(), {
+        timeout: 3000,
+      })
+      .toBe(true)
+    await expect
+      .poll(async () => await page.locator('.be-table-chrome__band--left').isVisible(), {
+        timeout: 3000,
+      })
+      .toBe(true)
+    await expect
+      .poll(async () => await page.locator('.be-table-chrome__dot').count(), { timeout: 3000 })
+      .toBeGreaterThan(0)
+
+    // 旧实现（trigger layer / insert dot / axis bar）必须完全不存在
+    expect(await page.locator('.be-table-insert-dot').count()).toBe(0)
+    expect(await page.locator('.be-table-trigger-layer').count()).toBe(0)
+    expect(await page.locator('.be-table-column-selection-bar').count()).toBe(0)
+
+    await page.close()
+  })
+
+  test('H4.20 表格插入列：圆点悬停出加号，点击后列数 +1 且原内容保留', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-insert-column')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('Cannot resolve table box')
+
+    const headerCells = table.locator('tr').first().locator('td, th')
+    const beforeCount = await headerCells.count()
+    const beforeTexts = await headerCells.allTextContents()
+
+    await page.mouse.move(box.x + 60, box.y + 24)
+    const dot = page.locator('.be-table-chrome__dot[data-axis="column"][data-boundary="1"]')
+    await waitForVisible(dot)
+    const dotBox = await dot.boundingBox()
+    if (!dotBox) throw new Error('Cannot resolve column dot box')
+    await page.mouse.move(dotBox.x + dotBox.width / 2, dotBox.y + dotBox.height / 2)
+
+    const plus = page.locator('.be-table-chrome__insert')
+    await waitForVisible(plus)
+    const insertLine = page.locator('.be-table-chrome__insert-line')
+    await waitForVisible(insertLine)
+
+    // 悬停加号：出现飞书式深色 tooltip；插入按钮为蓝色圆形
+    const plusBox = await plus.boundingBox()
+    if (!plusBox) throw new Error('Cannot resolve insert plus box')
+    await page.mouse.move(plusBox.x + plusBox.width / 2, plusBox.y + plusBox.height / 2)
+    await expect
+      .poll(
+        async () =>
+          await page.evaluate(
+            () =>
+              getComputedStyle(
+                document.querySelector('.be-table-chrome__insert-tooltip') as HTMLElement,
+              ).opacity,
+          ),
+        { timeout: 3000 },
+      )
+      .toBe('1')
+    const insertUi = await page.evaluate(() => {
+      const plusEl = document.querySelector('.be-table-chrome__insert') as HTMLElement
+      const lineEl = document.querySelector('.be-table-chrome__insert-line') as HTMLElement
+      const tooltipEl = document.querySelector('.be-table-chrome__insert-tooltip') as HTMLElement
+      const lineRect = lineEl.getBoundingClientRect()
+      return {
+        radius: getComputedStyle(plusEl).borderRadius,
+        background: getComputedStyle(plusEl).backgroundColor,
+        lineWidth: Math.round(lineRect.width),
+        tooltipText: tooltipEl.textContent || '',
+      }
+    })
+    expect(insertUi.radius).toBe('999px')
+    expect(insertUi.background).not.toBe('rgba(0, 0, 0, 0)')
+    expect(insertUi.lineWidth).toBe(2)
+    expect(insertUi.tooltipText).toContain('插入列')
+
+    await plus.click()
+
+    await expect
+      .poll(async () => await headerCells.count(), { timeout: 4000 })
+      .toBe(beforeCount + 1)
+    const afterTexts = await headerCells.allTextContents()
+    expect(afterTexts[0]).toBe(beforeTexts[0])
+    expect(afterTexts[1]).toBe('')
+    expect(afterTexts.slice(2)).toEqual(beforeTexts.slice(1))
+
+    await page.close()
+  })
+
+  test('H4.21 表格插入行：行圆点插入空行且原行顺序不变', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-insert-row')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('Cannot resolve table box')
+
+    const rows = table.locator('tr')
+    const beforeCount = await rows.count()
+    const beforeTexts = await getTableFirstColumnTexts(page)
+
+    await page.mouse.move(box.x + 60, box.y + 24)
+    const dot = page.locator('.be-table-chrome__dot[data-axis="row"][data-boundary="2"]')
+    await waitForVisible(dot)
+    const dotBox = await dot.boundingBox()
+    if (!dotBox) throw new Error('Cannot resolve row dot box')
+    await page.mouse.move(dotBox.x + dotBox.width / 2, dotBox.y + dotBox.height / 2)
+
+    const plus = page.locator('.be-table-chrome__insert')
+    await waitForVisible(plus)
+    await plus.click()
+
+    await expect.poll(async () => await rows.count(), { timeout: 4000 }).toBe(beforeCount + 1)
+    const afterTexts = await getTableFirstColumnTexts(page)
+    expect(afterTexts[2]).toBe('')
+    expect([...afterTexts.slice(0, 2), ...afterTexts.slice(3)]).toEqual(beforeTexts)
+
+    await page.close()
+  })
+
+  test('H4.22 表格行列选择：功能条点击选中整列/整行，蓝条与单元格选中态一致', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-axis-selection')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('Cannot resolve table box')
+    const rowCount = await table.locator('tr').count()
+    const colCount = await table.locator('tr').first().locator('td, th').count()
+
+    await page.mouse.move(box.x + 40, box.y - 5)
+    const topBand = page.locator('.be-table-chrome__band--top')
+    await waitForVisible(topBand)
+    await page.mouse.click(box.x + 40, box.y - 5)
+
+    const columnBar = page.locator('.be-table-chrome__selection--column')
+    const selectedCells = page.locator('.ProseMirror td.selectedCell, .ProseMirror th.selectedCell')
+    await expect.poll(async () => await columnBar.isVisible(), { timeout: 4000 }).toBe(true)
+    await expect.poll(async () => await selectedCells.count(), { timeout: 4000 }).toBe(rowCount)
+
+    // 点击单元格清除整列选中
+    await page.mouse.click(box.x + 40, box.y + 40)
+    await expect.poll(async () => await columnBar.isVisible(), { timeout: 4000 }).toBe(false)
+
+    // 左功能条选整行
+    const firstRowCell = table.locator('tr').first().locator('td, th').first()
+    const cellBox = await firstRowCell.boundingBox()
+    if (!cellBox) throw new Error('Cannot resolve first cell box')
+    const rowY = cellBox.y + cellBox.height / 2
+    await page.mouse.move(box.x - 5, rowY)
+    await waitForVisible(page.locator('.be-table-chrome__band--left'))
+    await page.mouse.click(box.x - 5, rowY)
+
+    const rowBar = page.locator('.be-table-chrome__selection--row')
+    await expect.poll(async () => await rowBar.isVisible(), { timeout: 4000 }).toBe(true)
+    await expect.poll(async () => await selectedCells.count(), { timeout: 4000 }).toBe(colCount)
+
+    // Shift + 点击第三条功能条：扩展为三列
+    await page.mouse.move(box.x + 40, box.y - 5)
+    await waitForVisible(page.locator('.be-table-chrome__band--top'))
+    await page.mouse.click(box.x + 40, box.y - 5)
+    const thirdCell = table.locator('tr').first().locator('td, th').nth(2)
+    const thirdBox = await thirdCell.boundingBox()
+    if (!thirdBox) throw new Error('Cannot resolve third cell box')
+    await page.keyboard.down('Shift')
+    await page.mouse.click(thirdBox.x + thirdBox.width / 2, box.y - 5)
+    await page.keyboard.up('Shift')
+    await expect.poll(async () => await selectedCells.count(), { timeout: 4000 }).toBe(rowCount * 3)
+
+    await page.close()
+  })
+
+  test('H4.23 表格行列重排：功能条拖动改变顺序并保持选中态', async () => {
+    if (!browser) throw new Error('browser not initialized')
+    const page = await browser.newPage()
+    await openTableShowcasePage(page, 'h4-table-axis-reorder')
+
+    const table = page.locator('.ProseMirror table').first()
+    await waitForVisible(table)
+    const box = await table.boundingBox()
+    if (!box) throw new Error('Cannot resolve table box')
+
+    const beforeTexts = await getTableFirstColumnTexts(page)
+    const sourceRow = await table.locator('tr').nth(1).boundingBox()
+    const targetRow = await table.locator('tr').nth(3).boundingBox()
+    if (!sourceRow || !targetRow) throw new Error('Cannot resolve row boxes')
+
+    await page.mouse.move(box.x - 5, sourceRow.y + sourceRow.height / 2)
+    await waitForVisible(page.locator('.be-table-chrome__band--left'))
+    await page.mouse.down()
+    await page.mouse.move(box.x - 5, targetRow.y + targetRow.height / 2, { steps: 10 })
+    await expect
+      .poll(async () => await page.locator('.be-table-chrome__reorder-line').isVisible(), {
+        timeout: 3000,
+      })
+      .toBe(true)
+    await page.mouse.up()
+
+    await expect
+      .poll(async () => await getTableFirstColumnTexts(page), { timeout: 4000 })
+      .not.toEqual(beforeTexts)
+    const afterTexts = await getTableFirstColumnTexts(page)
+    expect(afterTexts).toContain(beforeTexts[1])
+    await expect
+      .poll(async () => await page.locator('.be-table-chrome__selection--row').isVisible(), {
+        timeout: 3000,
+      })
+      .toBe(true)
 
     await page.close()
   })

@@ -311,21 +311,45 @@
 ## 19. 表格 Handle 选中态链路
 
 鼠标进入表格区域\
--> `TableHandleView.handleMouseMove()` 命中 table 节点并显示左上角专属 handle\
--> 点击 `be-table-handle`\
--> `focusFirstCell()` 将焦点落回表格首单元格，模式切换为 `table-editing`\
+-> `BlockHandleView.syncTableHoverChrome()` 命中 table 节点并显示左上角专属表级 handle\
+-> 点击 `be-block-handle--table-block`\
+-> `selectCurrentTableNode()` 把选区提升为 `NodeSelection(table)`，模式切换为 `table-editing`\
 -> 当前 table 节点添加 `be-table-selected` 高亮类\
 -> 点击表格外区域自动清除整表高亮。
 
 补充：
 
-- `block-handle` 在表格区域命中时会主动让位（隐藏/不抢占），降低“块 handle vs 表格 handle”混淆。
+- `block-handle` 在表格外围 chrome（`.be-table-chrome`）命中时主动让位，避免与行列选择/插入抢命中。
 
 关键文件：
 
-- `packages/editor/src/extensions/TableHandle.ts`
 - `packages/editor/src/extensions/block-handle.ts`
 - `packages/editor/src/styles/index.css`
+
+## 19.1 表格边缘交互链路（飞书式 v3）
+
+指针进入表格本体或上/左 10px 功能条\
+-> `TableInteractionController.handlePointerMove()`（window capture，rAF 节流）\
+-> `resolveTableContext()`：`TableMap` + DOM rect 生成列/行边界（合并单元格按跨度插值）\
+-> `TableChromeView.showFrame()`：渲染浅灰功能条 + 网格线圆点 + 记录几何签名（变化才重建）\
+-> 圆点 hover：`TableChromeView.showInsert()` 在首行/首列边界处显示 `+`
+-> 圆点 / `+` mouseup：`insertTableAxis()` -> `addColumn/addRow`（`TableMap` 网格线语义）\
+-> `restoreSelectionAfterInsert()`：文本选区按 mapping 恢复，CellSelection 重建\
+-> 点击功能条：`selectAxisRange()` -> `CellSelection.rowSelection/colSelection`\
+-> 功能条拖动 ≥6px：`moveTableRow/moveTableColumn` + 重排指示线\
+-> Shift + 点击功能条：从当前行列区间扩展到目标行列\
+-> 滚动 / resize / 模态 / 失焦：`hideHover()` 立即收起悬停层（选中蓝条保留）\
+-> 选区变化：`axisSelectionFromState()` 读取 `selectedRect` 并更新蓝条位置。
+
+关键文件：
+
+- `packages/editor/src/extensions/table-interaction/table-interaction-controller.ts`
+- `packages/editor/src/extensions/table-interaction/table-geometry.ts`
+- `packages/editor/src/extensions/table-interaction/table-chrome-view.ts`
+- `packages/editor/src/extensions/table-interaction/table-insertion.ts`
+- `packages/editor/src/extensions/table-interaction/table-selection.ts`
+- `packages/editor/src/styles/table-interaction.css`
+- `apps/playground/tests/e2e/regression.spec.ts`（H4.19 ~ H4.23）
 
 ## 20. 代码高亮按需懒加载链路
 
@@ -795,7 +819,7 @@ scroll / window resize / visualViewport resize / ResizeObserver / image|font loa
 -> `ToolbarDropdown.resolveOverlayHost()`\
 -> `resolveUILayerHost('dropdown')`（不再挂编辑器局部容器）\
 -> menu `pointer-events: auto`\
--> 高于表格行列热区（overlay 分组），点击不再被 `.be-table-axis-zone` 拦截。
+-> 高于表格 chrome（overlay 分组），点击不再被功能条/圆点拦截。
 
 关键文件：
 

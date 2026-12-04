@@ -126,7 +126,7 @@ export function openTableInsertPicker(
       .focus()
       .insertContent([tableJson(rows, cols), { type: 'paragraph' }])
       .run()
-    scrollTableAfterInsertion(editor.view, editor)
+    scrollTableAfterInsertion(editor.view)
   }
 
   function onPointerDown(event: PointerEvent) {
