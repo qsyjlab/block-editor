@@ -9,7 +9,8 @@ on:
 
 jobs:
   release-gate:
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 暂不支持 ubuntu-26.04；ubuntu-latest 已切到 26.04，需固定 24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
