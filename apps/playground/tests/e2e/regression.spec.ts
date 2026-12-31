@@ -2160,6 +2160,9 @@ describe('regression e2e (H2)', () => {
 
     const sourceImage = page.locator('.ProseMirror img[alt="drag-image-source"]').first()
     await waitForVisible(sourceImage)
+    // 图片在长场景下半屏，先滚入视口再做 block handle hover，否则鼠标坐标落在视口外
+    await sourceImage.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(200)
     const sourceBefore = await getTopBlockIndexBySelector(
       page,
       '.ProseMirror img[alt="drag-image-source"]',
