@@ -30,6 +30,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build editor assets
+        # playground 入口会 import @block-editor/editor/dist/style.css；
+        # 干净 checkout 中 packages/editor/dist 不存在，需先构建（CI 不能依赖本地产物）。
+        run: pnpm --filter @block-editor/editor build:npm
+
       - name: Install Playwright Chromium
         run: pnpm --filter block-editor-playground exec playwright install --with-deps chromium
 
