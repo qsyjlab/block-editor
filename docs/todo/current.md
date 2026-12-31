@@ -691,3 +691,78 @@
 - 验证结果：单测 56/56 通过（含 3 条历史记录用例）；tsc 0 错误；真实浏览器 `/scenes/default` 点击“版本历史”后右侧面板、`编辑记录 1/1`、返回按钮、预览正文均正常。
 - 文档更新：`docs/developer/call-chains.md`、`docs/usage/regression-checklist.md`、`docs/todo/current.md`
 - 风险与待办：预览高亮为块级（非行内 diff）；localStorage 存完整 JSON，超长文档的条数受浏览器配额限制。
+
+### 2026-12-15 历史版本浏览能力抽离（外部数据源）
+
+- 任务ID：HISTORY-002
+- 状态变更：todo -> review
+- 目标：把历史版本列表/预览/diff/恢复从数据源与编辑器中解耦，宿主可注入数据与渲染；知识库先回接。
+- 代码改动：
+  - 新增 `packages/editor/src/version-history/`：`types` / `controller` / `i18n` / `local-source` / `view` / `index`；
+  - 新增 `styles/version-history-view.css`，`styles/index.css` 引入；
+  - `core/VersionHistory.ts`：新增 `enabled`、`storageKey`、`getCurrentContent()`；
+  - `core/EditorCore.ts`、`integration/createBlockEditor.ts`：透传 `versionHistory` 配置；
+  - `ui/toolbar/defaultToolbarItems.ts`：历史按钮增加 `id: 'version-history'`，关闭本地历史时不再打开面板；默认菜单移除性能基线（API 保留）。
+- 测试：
+  - `version-history/__tests__/controller.spec.ts`（22 用例）
+  - `version-history/__tests__/view.spec.ts`（19 用例，jsdom）
+  - `version-history/__tests__/local-source.spec.ts`（3 用例）
+  - `core/__tests__/version-history.spec.ts`（+2 用例：enabled/storageKey）
+  - 全量 `pnpm --filter @block-editor/editor test` 107 用例通过；`tsc --noEmit` 0 错误。
+- 文档更新：`docs/usage/version-history.md`、`docs/developer/version-history-shared-view.md`、`docs/developer/call-chains.md`、本日志。
+- 风险与待办：
+  - 默认 view 尚未替换旧 `VersionHistoryPanel`，两套 UI 并存；后续可按需统一；
+  - 知识库预览已切编辑器 schema（`renderDocumentPreview`）；附件由知识库在正文末尾补充，旧内置块渲染保留为回退；
+
+### 2026-12-15 编辑器 z-index 统一（500 起）+ 0.0.5
+
+- 任务ID：EDITOR-ZINDEX-SCALE
+- 代码改动：`:root` 新增 `--be-z-*` token（toolbar 500 → dialog 710），替换 `block-handle`/`layer-root`/`Toolbar`/`ToolbarDropdown`/`color-picker`/`SelectionTooltip`/`Callout`/`Tooltip`/`column indicator`/`image viewer`/`dialog` 等所有顶层魔法数；局部 stacking context 保留相对值；整体低于 Element Plus 2000。
+- 新增文档：`docs/developer/z-index-scale.md`；`docs/developer/call-chains.md` 补充链路。
+- 验证：`pnpm --filter @block-editor/editor test` 110 passed；`tsc --noEmit` 0 错误；浏览器 demo 实测 toolbar=500 / handle=520 / layer root=600 / dialog overlay=710；knowledge `pnpm run check`、`build:prod` 通过。
+- 版本：block-editor 0.0.5，知识库 vendor 已切换。
+  - 需要真实浏览器回归：滚动位置、抽屉高度、深色模式、恢复后列表刷新。
+
+### 2026-12-15 编辑器嵌入模式与弹窗层级根修
+
+- 任务ID：EDITOR-EMBEDDED-MODAL
+- 状态变更：todo -> review
+- 背景：知识库此前用 `:deep` 覆盖 `.editor-container` 纸面样式、用 `body:has(.be-dialog-overlay)` 隐藏手柄；属于业务侧补丁，编辑器版本升级后容易失效。
+- 代码改动：
+  - `EditorUIRendererOptions` 新增 `embedded`，渲染时在容器写 `data-be-embedded="true"`；
+  - 新增 `styles/embedded.css`，由 `styles/index.css` 引入，接管纸面/内边距/宽度；
+  - `Dialog` 增加 `be-modal-open` body 计数锁，弹窗期间隐藏编辑器 chrome；
+  - `.be-dialog-overlay` 从 9999 收到 2000，与 Element Plus 同层；
+  - 新增 `ui/components/__tests__/dialog.spec.ts`（3 用例）。
+- 验证：`pnpm --filter @block-editor/editor test` 110 passed；`tsc --noEmit` 0 错误；knowledge `pnpm run check` / `build:prod` 通过；浏览器 demo 验证嵌入模式无纸面、弹窗期间手柄 `display: none`。
+- 文档：`docs/usage/configuration.md`、`docs/developer/call-chains.md`、本日志。
+
+### 2026-12-16 查找替换/吸顶工具栏/历史入口下线（0.0.7）
+
+- 任务ID：EDITOR-FIND-STICKY-007
+- 代码改动：
+  - `find-replace-panel.ts`：Enter/按钮保持输入框焦点；活动匹配改用 decoration scrollIntoView；独立按钮样式；
+  - `EditorUIRendererOptions.stickyToolbar` + `.be-editor-toolbar-container` + embedded 放宽布局；查找面板支持宿主滚动容器与吸顶工具栏偏移；
+  - `defaultToolbarItems.ts` 移除历史版本入口；旧 `VersionHistoryPanel` 标记 deprecated；
+  - 新增单测 `ui/menus/__tests__/find-replace-panel.spec.ts`（2 条）。
+- 验证：editor tests 112 passed；tsc 0 错误；知识库真实登录态验证吸顶/查找焦点/历史抽屉/协同恢复（见 auth-zero 任务卡）。
+- 版本：0.0.7。
+
+### 2026-12-17 BlockDocument v2 P1a：编辑器契约桥接（DOCX-V2-001）
+
+- 新增 `document-model/codec.ts`（Tiptap JSON ↔ BlockDocument v2），覆盖 P0 块/行内标记/列表/表格/图片/分栏/目录。
+- `EditorCore` / `BlockEditorInstance` 新增 `getBlockDocument` / `setBlockDocument`；`BlockAnchor` 支持结构节点 blockId。
+- 单测：`block-document-codec.spec.ts`；editor 单测 114/114；tsc/build 通过。
+- 遗留：Tiptap 缺段前段后/首行缩进/表格单元格样式/有序列表 style；知识库仍为扁平 `KnowledgeBlock`，`knowledge-codec` 未删除；下一步 P1b。
+
+### 2026-12-17 BlockDocument v2 P1a 续：schema 字段补齐（DOCX-V2-002）
+
+- 新增 `BlockStyleAttrs`：段前段后、首行缩进、有序列表样式、表格行高、单元格背景/对齐。
+- codec 补齐双向映射；测试升级为整树 deep equal；editor 单测 114/114。
+- 剩余 P1b：知识库前端 + 后端切 canonical 并删除扁平模型。
+
+### 2026-12-17 BlockDocument v2 P1b-1：后端 v2 基础模型（DOCX-V2-003）
+
+- auth-zero 新增 `block/v2/BlockDocumentV2.java`、`BlockDocumentV2Validator.java`。
+- 校验 canonical 块树：类型白名单、ID 唯一、嵌套/表格单元格块内容、文本长度、行/列上限。
+- Maven `server-knowledge` 编译通过；尚未接入保存/读取/索引与前端。

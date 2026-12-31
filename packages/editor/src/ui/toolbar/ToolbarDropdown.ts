@@ -86,7 +86,7 @@ export class ToolbarDropdown {
 
   private resolveOverlayHost(): HTMLElement {
     const editorRoot = this.editorCore.editor.options.element as HTMLElement
-    // 必须挂到全局 UI 层根（z 240300，高于表格 chrome 的 240100/240110）：
+    // 统一挂到全局 UI 层根（--be-z-layer-root，位于编辑器 chrome 之上）：
     // 旧的 overlay-container 优先策略会把菜单困在编辑器布局的低堆叠上下文里，
     // 从表格工具栏展开的下拉会被透明热区层遮挡无法点击。layer root 会复制
     // data-be-theme，暗黑主题继承不受影响。
@@ -227,12 +227,7 @@ export class ToolbarDropdown {
       computePosition(this.trigger, this.menu, {
         placement: 'bottom-start',
         strategy: 'fixed',
-        middleware: [
-          offset(4),
-          flip(),
-          shift({ padding: 5 }),
-          ...(inTableBubble ? [] : [hide()]),
-        ],
+        middleware: [offset(4), flip(), shift({ padding: 5 }), ...(inTableBubble ? [] : [hide()])],
       }).then(({ x, y, middlewareData }) => {
         if (!inTableBubble && middlewareData.hide?.referenceHidden) {
           this.close()
@@ -242,7 +237,7 @@ export class ToolbarDropdown {
           left: `${x}px`,
           top: `${y}px`,
           position: 'fixed',
-          zIndex: '10000',
+          zIndex: 'var(--be-z-dropdown, 570)',
         })
       })
     })

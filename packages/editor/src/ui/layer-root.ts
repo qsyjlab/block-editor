@@ -20,9 +20,9 @@ function ensureRoot(source?: HTMLElement | null): HTMLElement {
   }
   root.style.position = 'fixed'
   root.style.inset = '0'
-  // 必须高于表格 chrome 层（trigger layer 240100 / 表级 handle 240110），
-  // 否则从表格工具栏打开的下拉菜单会被透明热区遮挡、无法点击。
-  root.style.zIndex = '240300'
+  // 统一层级 token：整体位于编辑器 chrome 之上、宿主 UI（Element Plus 2000）之下，
+  // 弹窗（710）再高于本层，保证弹窗能覆盖编辑器内部浮层。
+  root.style.zIndex = 'var(--be-z-layer-root, 600)'
   root.style.pointerEvents = 'none'
 
   const themeSource = getThemeSource(source)

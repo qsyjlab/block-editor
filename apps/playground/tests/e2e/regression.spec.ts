@@ -114,6 +114,15 @@ async function openScenePage(
     readyText,
     { timeout: 60_000 },
   )
+  // 冷启动时 Vite 注入样式/字体可能在首帧后到达，导致 getBoundingClientRect 与鼠标事件之间
+  // 出现布局位移（H2.16 的 click/drag 坐标会落偏一个字符）。这里等字体与两帧稳定后再交互。
+  await page.evaluate(async () => {
+    await document.fonts?.ready
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+  })
+  await page.waitForTimeout(200)
   await expect(await page.locator('.ProseMirror').isVisible()).toBe(true)
 }
 
@@ -538,14 +547,43 @@ async function getSelectedText(page: Page) {
   return await page.evaluate(() => window.getSelection()?.toString() || '')
 }
 
+/**
+ * H2.16 修复：原先两个选区 helper 都按「段落 box.x + 12」点击，点击落点会落在
+ * 首字符之前/之后（受字体、padding、滚动影响），导致 Shift 扩选与拖选起点不一致，
+ * 偶发 prefixLen=0。这里统一用 Range 取「首字符」的真实坐标作为两种选区的共同起点。
+ */
+async function getParagraphFirstCharAnchor(page: Page, paragraphText: string) {
+  const rect = await page.evaluate((text) => {
+    const paragraphs = Array.from(document.querySelectorAll('.ProseMirror p')) as HTMLElement[]
+    const paragraph = paragraphs.find((el) => el.textContent?.includes(text))
+    if (!paragraph) return null
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+    let node = walker.nextNode() as Text | null
+    while (node && (node.textContent?.length ?? 0) === 0) {
+      node = walker.nextNode() as Text | null
+    }
+    if (!node) return null
+    const range = document.createRange()
+    range.setStart(node, 0)
+    range.setEnd(node, Math.min(1, node.textContent?.length ?? 1))
+    const r = range.getBoundingClientRect()
+    return { x: r.x, y: r.y, width: r.width, height: r.height }
+  }, paragraphText)
+  if (!rect) throw new Error(`Paragraph first char not found for text: ${paragraphText}`)
+  return rect
+}
+
 async function selectByShiftArrow(page: Page, paragraphText: string, steps = 18) {
   const paragraph = page.locator('.ProseMirror p', { hasText: paragraphText }).first()
   await paragraph.scrollIntoViewIfNeeded()
   const box = await paragraph.boundingBox()
   if (!box) throw new Error(`Paragraph not found for text: ${paragraphText}`)
+  const anchor = await getParagraphFirstCharAnchor(page, paragraphText)
 
-  const y = box.y + box.height / 2
-  const startX = box.x + 12
+  const y = anchor.y + anchor.height / 2
+  // 起点放在首字符左侧 2px（仍在段落内），保证 click/drag 都从 offset 0 开始，
+  // 避免落在首字符内部时 click 与 drag 对「最近边界」的判定不一致。
+  const startX = Math.max(box.x + 1, anchor.x - 2)
   await page.mouse.click(startX, y)
   await page.keyboard.down('Shift')
   for (let i = 0; i < steps; i += 1) {
@@ -572,9 +610,10 @@ async function selectByMouseDrag(page: Page, paragraphText: string) {
   await paragraph.scrollIntoViewIfNeeded()
   const box = await paragraph.boundingBox()
   if (!box) throw new Error(`Paragraph not found for text: ${paragraphText}`)
+  const anchor = await getParagraphFirstCharAnchor(page, paragraphText)
 
-  const y = box.y + box.height / 2
-  const startX = box.x + 12
+  const y = anchor.y + anchor.height / 2
+  const startX = Math.max(box.x + 1, anchor.x - 2)
   const endX = Math.min(box.x + box.width - 14, startX + 220)
   await page.mouse.move(startX, y)
   await page.mouse.down()
@@ -921,6 +960,8 @@ describe('regression e2e (H2)', () => {
     const fbox = await firstCell.boundingBox()
     await page.mouse.click(fbox.x + fbox.width * 0.6, fbox.y + fbox.height / 2)
     await page.waitForTimeout(150)
+    // 飞书契约：仅单元格编辑态不显示表格工具栏
+    await expect(await page.locator('.table-bubble-menu').isVisible()).toBe(false)
     const nextCell = page.locator('.ProseMirror table td').nth(1)
     const nbox = await nextCell.boundingBox()
     await page.keyboard.down('Shift')
@@ -1502,9 +1543,15 @@ describe('regression e2e (H2)', () => {
 
     const cell = page.locator('.ProseMirror table td', { hasText: '张三' }).first()
     await waitForVisible(cell)
-    // 单元格内即显示完整表格工具栏
-    await selectCellText(page, '张三')
-    await page.waitForTimeout(120)
+    // 飞书契约：Shift+点击形成 CellSelection 后才显示表格工具栏
+    await cell.click()
+    const nextCell = page.locator('.ProseMirror table td').nth(1)
+    const nextBox = await nextCell.boundingBox()
+    if (!nextBox) throw new Error('next cell box missing')
+    await page.keyboard.down('Shift')
+    await page.mouse.click(nextBox.x + nextBox.width * 0.6, nextBox.y + nextBox.height / 2)
+    await page.keyboard.up('Shift')
+    await page.waitForTimeout(250)
     const tableMenu = page.locator('.table-bubble-menu')
     await waitForVisible(tableMenu)
 

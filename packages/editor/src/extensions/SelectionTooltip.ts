@@ -315,7 +315,7 @@ export const SelectionTooltip = Extension.create({
         tippyOptions: {
           duration: 100,
           offset: [0, 10],
-          zIndex: 9999,
+          zIndex: 550,
 
           arrow: false,
           theme: 'be-selection-toolbar',

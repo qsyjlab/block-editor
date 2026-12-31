@@ -1,0 +1,51 @@
+/* 用编辑器 schema 渲染的只读文档预览（历史版本回显） */
+.be-vh__content .be-document-preview.ProseMirror {
+  min-height: 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--text-color);
+}
+
+.be-document-preview__image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 180px;
+  min-height: 72px;
+  padding: 16px;
+  border: 1px dashed var(--border-color);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.be-document-preview .be-image-caption {
+  pointer-events: none;
+}
+
+.be-vh__content .be-document-preview pre {
+  margin: 12px 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--text-color);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.be-vh__content .be-document-preview pre code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.be-vh__content .be-document-preview :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-soft);
+  font-size: 0.9em;
+}

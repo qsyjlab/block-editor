@@ -4,6 +4,7 @@ import { isCellSelection } from '../ui/menus/table-selection'
 import { EditorView } from 'prosemirror-view'
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom'
 import { resolveEditorI18n } from '../i18n'
+import { resolveUILayerHost } from '../ui/layer-root'
 import type { BlockHandleI18n } from '../i18n/types'
 import {
   createBlockHandleActionGroups,
@@ -162,7 +163,7 @@ class BlockHandleView {
     this.element.style.transition =
       'opacity 0.14s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, top 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), left 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.12s ease'
     this.element.style.willChange = 'top, left, transform, opacity'
-    this.element.style.zIndex = '240050'
+    this.element.style.zIndex = 'var(--be-z-block-handle, 520)'
     this.element.classList.add('be-block-handle-pill')
 
     this.dropIndicator = document.createElement('div')
@@ -175,7 +176,7 @@ class BlockHandleView {
       background: 'var(--primary-color)',
       boxShadow: '0 0 0 1px color-mix(in srgb, var(--primary-color) 30%, transparent)',
       pointerEvents: 'none',
-      zIndex: '240030',
+      zIndex: 'var(--be-z-drop-indicator, 505)',
     })
     document.body.appendChild(this.dropIndicator)
 
@@ -230,7 +231,7 @@ class BlockHandleView {
     Object.assign(this.menu.style, {
       display: 'none',
       position: 'fixed',
-      zIndex: '240040',
+      zIndex: 'var(--be-z-block-handle-menu, 530)',
       minWidth: '240px',
       pointerEvents: 'auto',
     })
@@ -293,7 +294,7 @@ class BlockHandleView {
       alignItems: 'center',
       justifyContent: 'center',
       cursor: 'grab',
-      zIndex: '240091',
+      zIndex: 'var(--be-z-table-block-handle, 525)',
       willChange: 'top, left, transform, opacity',
       transition: this.element.style.transition,
     })
@@ -354,12 +355,15 @@ class BlockHandleView {
   }
 
   private ensureMenuHost() {
-    if (this.menu.parentElement !== document.body) {
-      document.body.appendChild(this.menu)
+    // 统一挂到 UI 层根（dropdown 组）：此前挂 body、z-index 530，会被 z-index 600
+    // 的 UI 层根（表格 chrome 行列选中条等）盖住。放进层根后菜单 530 高于 overlay 组。
+    const host = resolveUILayerHost('dropdown', this.editorView.dom)
+    if (this.menu.parentElement !== host) {
+      host.appendChild(this.menu)
     }
     Object.assign(this.menu.style, {
       position: 'fixed',
-      zIndex: '240080',
+      zIndex: 'var(--be-z-block-handle-menu, 530)',
       pointerEvents: 'auto',
     })
   }
@@ -2452,7 +2456,7 @@ class BlockHandleView {
           left: `${x}px`,
           top: `${y}px`,
           position: 'fixed',
-          zIndex: '240080',
+          zIndex: 'var(--be-z-block-handle-menu, 530)',
           pointerEvents: 'auto',
         })
       })

@@ -140,6 +140,7 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
 
   addNodeView() {
     return ({ node, getPos, editor }) => {
+      const resolveSrc = this.options.resolveSrc
       const align: ImageAlign = node.attrs.align || 'center'
       const initWidth: number | null = node.attrs.width
       const initHeight: number | null = node.attrs.height
@@ -406,10 +407,22 @@ export const ImageEnhanced = Image.extend<ImageEnhancedOptions>({
           figure.setAttribute('data-align', newAlign)
           applyFigureAlign(figure, newAlign)
           setActiveAlign(newAlign)
-          img.src = updatedNode.attrs.src || ''
+          // 文档里保存的可能是 kb-file:<fileId> 等原始 src，展示时必须继续走 resolveSrc，
+          // 否则一次 width/align 更新就会把 NodeView 的 img.src 改回原始值导致图片裂开。
+          const rawSrc = updatedNode.attrs.src || ''
+          img.dataset.beRawSrc = rawSrc
+          const resolvedSrc = resolveSrc ? resolveSrc(rawSrc) : rawSrc
+          if (resolvedSrc && img.getAttribute('src') !== resolvedSrc) {
+            img.src = resolvedSrc
+          }
+          img.alt = updatedNode.attrs.alt || ''
+          img.title = updatedNode.attrs.title || ''
           if (updatedNode.attrs.width) {
             img.style.width = `${updatedNode.attrs.width}px`
             img.style.height = updatedNode.attrs.height ? `${updatedNode.attrs.height}px` : 'auto'
+          } else {
+            img.style.width = ''
+            img.style.height = ''
           }
           const nextCaption = updatedNode.attrs.caption || ''
           if (

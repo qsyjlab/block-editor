@@ -48,6 +48,10 @@ interface RawDiffLine {
 }
 
 export interface VersionHistoryOptions {
+  /** 关闭后不读写 localStorage、不生成快照；服务端版本场景使用 */
+  enabled?: boolean
+  /** 自定义持久化 key；默认按 pathname，SPA 多文档场景应传文档 id */
+  storageKey?: string
   maxSnapshots?: number
   autoSnapshotIntervalMs?: number
   /** 连续编辑时把这段时间内的自动快照合并为一条历史记录 */
@@ -80,6 +84,7 @@ export class VersionHistoryManager {
   private lastAutoSnapshotAt = 0
   private suspendAutoCapture = false
   private storageKey: string
+  public readonly enabled: boolean
   private authorName: string
   private getAuthorName: (() => string) | null
   private i18n: VersionHistoryCoreI18n
@@ -89,10 +94,14 @@ export class VersionHistoryManager {
     this.maxSnapshots = options.maxSnapshots || DEFAULT_MAX_SNAPSHOTS
     this.autoSnapshotIntervalMs = options.autoSnapshotIntervalMs || DEFAULT_INTERVAL
     this.autoSnapshotMergeWindowMs = options.autoSnapshotMergeWindowMs || DEFAULT_MERGE_WINDOW
-    this.storageKey = this.buildStorageKey()
+    this.enabled = options.enabled !== false
+    this.storageKey = options.storageKey?.trim() || this.buildStorageKey()
     this.i18n = options.i18n || DEFAULT_VERSION_HISTORY_CORE_I18N
     this.authorName = options.authorName || this.i18n.defaultAuthorName
     this.getAuthorName = options.getAuthorName || null
+
+    if (!this.enabled) return
+
     this.load()
 
     if (this.snapshots.length > 0) {
@@ -103,7 +112,7 @@ export class VersionHistoryManager {
   }
 
   public captureAutoSnapshot() {
-    if (this.suspendAutoCapture) return
+    if (!this.enabled || this.suspendAutoCapture) return
     const now = Date.now()
     if (now - this.lastAutoSnapshotAt < this.autoSnapshotIntervalMs) return
 
@@ -131,6 +140,7 @@ export class VersionHistoryManager {
   }
 
   public createManualSnapshot(label = this.i18n.manualSnapshotLabel) {
+    if (!this.enabled) return null
     return this.createSnapshot(label, 'manual', true)
   }
 
@@ -149,6 +159,11 @@ export class VersionHistoryManager {
   public getSnapshotContent(snapshotId: string): JSONContent | null {
     const target = this.snapshots.find((item) => item.id === snapshotId)
     return target ? target.content : null
+  }
+
+  /** 当前编辑器内容，供历史版本 diff 作为「当前」基准 */
+  public getCurrentContent(): JSONContent {
+    return this.editor.getJSON()
   }
 
   public getSnapshotDiff(snapshotId: string, baseSnapshotId?: string): SnapshotDiffResult | null {
@@ -308,6 +323,7 @@ export class VersionHistoryManager {
   }
 
   public restoreSnapshot(snapshotId: string): boolean {
+    if (!this.enabled) return false
     const target = this.snapshots.find((item) => item.id === snapshotId)
     if (!target) return false
 
@@ -547,6 +563,7 @@ export class VersionHistoryManager {
   }
 
   private persist() {
+    if (!this.enabled) return
     try {
       localStorage.setItem(this.storageKey, JSON.stringify(this.snapshots))
     } catch {
@@ -555,6 +572,7 @@ export class VersionHistoryManager {
   }
 
   private load() {
+    if (!this.enabled) return
     try {
       const current = localStorage.getItem(this.storageKey)
       const legacy = localStorage.getItem(this.storageKey.replace('v2', 'v1'))

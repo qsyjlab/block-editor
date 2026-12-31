@@ -8,7 +8,7 @@
   /* left is set by JS */
   gap: 4px;
   border-radius: 7px;
-  z-index: 50;
+  z-index: var(--be-z-block-handle);
   color: #9ca3af;
   background: color-mix(in srgb, var(--paper-bg) 98%, white);
   border: 1px solid color-mix(in srgb, var(--border-color) 90%, #cfd6df);

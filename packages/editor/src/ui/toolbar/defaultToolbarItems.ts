@@ -2,7 +2,6 @@ import { ToolbarItemType } from './ToolbarRegistry'
 import { EditorCore } from '../../core/EditorCore'
 import { InsertImageDialog } from './dialogs/insert-image-dialog'
 import { InsertLinkDialog } from './dialogs/insert-link-dialog'
-import { VersionHistoryPanel } from '../panels/version-history-panel'
 import { resolveEditorI18n } from '../../i18n'
 import type { EditorI18n } from '../../i18n'
 import {
@@ -56,14 +55,7 @@ export function buildDefaultToolbarItems(
     [
       { type: 'button', label: t.undo, icon: 'undo', command: 'undo', shortcut: '⌘Z' },
       { type: 'button', label: t.redo, icon: 'redo', command: 'redo', shortcut: '⇧⌘Z' },
-      {
-        type: 'button',
-        label: t.versionHistory,
-        icon: 'fileText',
-        onExecute: (core: EditorCore) => {
-          new VersionHistoryPanel(core, i18n.dialogs.versionHistory, i18n.locale).open()
-        },
-      },
+      // 本地历史版本入口暂时下线（问题较多）；历史能力由 versionHistory.* API 与宿主外部面板接入。
     ],
     [
       createBlockTypeDropdown(i18n),
@@ -334,19 +326,6 @@ export function buildDefaultToolbarItems(
                 })),
               )
               alert(t.markdownRegressionResult(passed, result.length))
-            },
-          },
-          {
-            label: t.performanceBaseline,
-            icon: 'fileText',
-            value: 'performance-baseline',
-            onExecute: async (core: EditorCore) => {
-              const baseline = await core.runPerformanceBenchmark({
-                paragraphs: 2000,
-                selectionOps: 200,
-              })
-              console.table(baseline)
-              alert(t.performanceBaselineResult(baseline.setContentMs, baseline.selectionSweepMs))
             },
           },
         ],

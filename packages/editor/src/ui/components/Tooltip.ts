@@ -61,7 +61,7 @@ export class GlobalTooltip {
     this.tooltip.style.position = 'fixed'
     this.tooltip.style.top = '0'
     this.tooltip.style.left = '0'
-    this.tooltip.style.zIndex = '200000'
+    this.tooltip.style.zIndex = 'var(--be-z-tooltip, 560)'
     this.tooltip.style.visibility = 'hidden'
 
     if (this.cleanup) this.cleanup()

@@ -15,6 +15,19 @@ export class Exporter {
     '.be-block-handle-menu',
     '.be-multiselect-bar',
     '.be-block-multiselect-overlays',
+    '.be-table-chrome',
+    '.be-table-interaction',
+    '.be-table-toolbar',
+    '.be-table-handle',
+    '.be-table-insert-control',
+    '.be-table-trigger-layer',
+    '.be-table-insert-picker',
+    '.be-table-insert-dot',
+    '.be-table-axis-zone',
+    '.be-table-column-selection-bar',
+    '.be-table-row-selection-bar',
+    '.be-table-insert-indicator',
+    '.be-table-insert-tooltip',
     '.tippy-box',
     '.tippy-popper',
     '.comment-panel',
@@ -22,7 +35,89 @@ export class Exporter {
     '.ProseMirror-gapcursor',
   ].join(',')
 
+  /**
+   * html2canvas（html2pdf 0.14 内置版本）的颜色解析器不支持 CSS Color 4 的现代颜色函数。
+   * Chrome/Edge 会把 `color-mix(...)`/`oklch(...)` 的计算值序列化成 `color(srgb ...)`，
+   * 一旦导出内容里出现这类计算值（例如任务列表勾选态的文字划线色），PDF 导出会直接抛
+   * `Attempting to parse an unsupported color function "color"`。
+   * 这里在交给 html2canvas 之前，把导出副本里这类颜色属性内联成安全色。
+   */
+  private static readonly MODERN_COLOR_FUNCTION = /(?:color|oklch|oklab|lab|lch)\(/i
+
+  private static readonly COLOR_PROPERTIES = [
+    'color',
+    'background-color',
+    'border-top-color',
+    'border-right-color',
+    'border-bottom-color',
+    'border-left-color',
+    'border-block-start-color',
+    'border-block-end-color',
+    'outline-color',
+    'text-decoration-color',
+    'caret-color',
+    'column-rule-color',
+    'accent-color',
+    'fill',
+    'stroke',
+    '-webkit-text-fill-color',
+  ] as const
+
+  private static readonly COLOR_FUNCTION_PROPERTIES = [
+    'box-shadow',
+    'text-shadow',
+    'background-image',
+  ] as const
+
   constructor(private editor: Editor) {}
+
+  /**
+   * 把浏览器计算值 `color(srgb r g b / a)` 转成 html2canvas 支持的 rgba()。
+   * 转换失败返回 null，由调用方使用属性兜底色。
+   */
+  private static modernColorToLegacy(value: string): string | null {
+    const match = value.match(
+      /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/i,
+    )
+    if (!match) return null
+    const toChannel = (raw: string) => Math.min(255, Math.max(0, Math.round(Number(raw) * 255)))
+    const alpha = match[4] == null ? 1 : Math.min(1, Math.max(0, Number(match[4])))
+    return `rgba(${toChannel(match[1])}, ${toChannel(match[2])}, ${toChannel(match[3])}, ${alpha})`
+  }
+
+  private colorFallback(property: string): string {
+    if (property === 'background-color') return '#ffffff'
+    if (property === 'color' || property === '-webkit-text-fill-color') return '#111827'
+    if (
+      property === 'text-decoration-color' ||
+      property === 'outline-color' ||
+      property === 'caret-color'
+    ) {
+      return '#9ca3af'
+    }
+    if (property.includes('border') || property === 'column-rule-color') return '#e5e7eb'
+    if (property === 'fill' || property === 'stroke') return '#111827'
+    return '#9ca3af'
+  }
+
+  /** 把导出副本中 html2canvas 无法解析的现代颜色计算值内联成安全色。 */
+  private sanitizeExportElementColors(root: HTMLElement): void {
+    const elements: HTMLElement[] = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]
+    for (const element of elements) {
+      const computed = window.getComputedStyle(element)
+      for (const property of Exporter.COLOR_PROPERTIES) {
+        const value = computed.getPropertyValue(property)
+        if (!value || !Exporter.MODERN_COLOR_FUNCTION.test(value)) continue
+        const legacy = Exporter.modernColorToLegacy(value)
+        element.style.setProperty(property, legacy ?? this.colorFallback(property), 'important')
+      }
+      for (const property of Exporter.COLOR_FUNCTION_PROPERTIES) {
+        const value = computed.getPropertyValue(property)
+        if (!value || value === 'none' || !Exporter.MODERN_COLOR_FUNCTION.test(value)) continue
+        element.style.setProperty(property, 'none', 'important')
+      }
+    }
+  }
 
   private createPdfExportElement(): { element: HTMLElement; cleanup: () => void } | null {
     const editorContainer =
@@ -38,13 +133,17 @@ export class Exporter {
     // 因此结构上分两层：
     //  - exportRoot：absolute + 负偏移，只负责对用户不可见；
     //  - paper：文档流内的普通块，是交给 html2pdf 渲染的真正源元素。
+    // A4 210mm - 左右各 10mm 页边距 = 190mm；190mm ≈ 718px @96dpi。
+    // html2pdf 会按 jsPDF 页面减掉 margin 后再放元素；paper 若用 794px(210mm)
+    // 会超出可用宽度，左右各被裁掉约 10mm。
+    const PDF_PAGE_CONTENT_WIDTH_PX = 718
     const exportRoot = document.createElement('div')
     exportRoot.className = 'be-pdf-export-root'
     Object.assign(exportRoot.style, {
       position: 'absolute',
       left: '-20000px',
       top: '0',
-      width: '874px',
+      width: `${PDF_PAGE_CONTENT_WIDTH_PX + 80}px`,
       pointerEvents: 'none',
       zIndex: '0',
     })
@@ -52,7 +151,7 @@ export class Exporter {
     const paper = document.createElement('div')
     paper.className = 'be-pdf-export-paper'
     Object.assign(paper.style, {
-      width: '794px',
+      width: `${PDF_PAGE_CONTENT_WIDTH_PX}px`,
       padding: '40px',
       boxSizing: 'border-box',
       background: '#fff',
@@ -80,6 +179,7 @@ export class Exporter {
     exportRoot.appendChild(paper)
 
     document.body.appendChild(exportRoot)
+    this.sanitizeExportElementColors(paper)
     return {
       element: paper,
       cleanup: () => {
@@ -138,6 +238,28 @@ export class Exporter {
       margin: [10, 10, 10, 10] as [number, number, number, number],
       filename: finalFilename,
       image: { type: 'jpeg' as const, quality: 0.98 },
+      // 分页避免把段落/列表/表格行从中间切开；否则 html2pdf 按 canvas 高度切页，
+      // 会把一行文字横向截断成上下两半。
+      pagebreak: {
+        mode: ['css', 'legacy'],
+        avoid: [
+          'p',
+          'h1',
+          'h2',
+          'h3',
+          'h4',
+          'h5',
+          'h6',
+          'li',
+          'blockquote',
+          'pre',
+          'figure',
+          'tr',
+          'img',
+          '.be-callout',
+          '.be-image-figure',
+        ],
+      },
       html2canvas: {
         scale: 2,
         useCORS: true,

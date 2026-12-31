@@ -12,6 +12,22 @@ export interface DialogOptions {
   onClose: () => void
 }
 
+let openDialogCount = 0
+
+function lockEditorChrome(): void {
+  openDialogCount += 1
+  if (openDialogCount === 1) {
+    document.body.classList.add('be-modal-open')
+  }
+}
+
+function unlockEditorChrome(): void {
+  openDialogCount = Math.max(0, openDialogCount - 1)
+  if (openDialogCount === 0) {
+    document.body.classList.remove('be-modal-open')
+  }
+}
+
 function resolveOverlayHost(source?: HTMLElement | null): HTMLElement {
   if (source) {
     const host =
@@ -41,6 +57,7 @@ export class Dialog {
   private container: HTMLElement
   private contentContainer: HTMLElement
   private options: DialogOptions
+  private shown = false
 
   constructor(options: DialogOptions) {
     this.options = options
@@ -139,6 +156,9 @@ export class Dialog {
   }
 
   public show() {
+    if (this.shown) return
+    this.shown = true
+    lockEditorChrome()
     resolveOverlayHost(this.options.host).appendChild(this.overlay)
   }
 
@@ -149,5 +169,8 @@ export class Dialog {
 
   public destroy() {
     this.overlay.remove()
+    if (!this.shown) return
+    this.shown = false
+    unlockEditorChrome()
   }
 }

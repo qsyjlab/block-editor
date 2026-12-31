@@ -1,7 +1,54 @@
+export { BLOCK_DOCUMENT_VERSION } from './document-model/block-document'
+export * from './document-model/codec'
+export type {
+  BlockDocumentVersion,
+  TextAlign,
+  HeadingLevel,
+  VerticalAlign,
+  ListStyle,
+  BlockLayoutAttrs,
+  BlockBase,
+  SimpleInlineMarkType,
+  TextStyleAttrs,
+  InlineMark,
+  InlineTextRun,
+  InlineHardBreak,
+  InlineNode,
+  ListAttrs,
+  ListItemNode,
+  TaskItemNode,
+  BulletListNode,
+  OrderedListNode,
+  TaskListNode,
+  ParagraphNode,
+  HeadingNode,
+  BlockquoteNode,
+  CodeBlockNode,
+  CalloutNode,
+  HorizontalRuleNode,
+  TableCellAttrs,
+  TableCellNode,
+  TableHeaderNode,
+  TableRowNode,
+  TableNode,
+  ImageSource,
+  ImageNode,
+  ColumnNode,
+  ColumnsNode,
+  TocBlockNode,
+  BlockNode,
+  BlockType,
+  DocumentDefaults,
+  ExportProfile,
+  DocumentMetadata,
+  BlockDocument,
+  BlockDocumentContent,
+} from './document-model/block-document'
 export * from './core/EditorCore'
 export * from './core/ShortcutManager'
 export * from './core/ShortcutRegistry'
 export * from './core/VersionHistory'
+export * from './version-history'
 export * from './core/DocumentManager'
 export * from './ui/EditorUIRenderer'
 export * from './ui/CommentPanel'
@@ -38,4 +85,5 @@ export * from './ui/config/operation-bars'
 export * from './ui/features/block-features'
 export * from './ui/modules/contracts'
 export * from './integration/createBlockEditor'
+export * from './integration/document-preview'
 export * from './integration/document-codec'

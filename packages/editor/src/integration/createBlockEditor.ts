@@ -6,6 +6,8 @@ import type { EditorUIRendererOptions } from '../ui/EditorUIRenderer'
 import type { EditorI18n } from '../i18n'
 import type { EditorUIConfig } from '../ui/config/operation-bars'
 import type { DocumentCodec } from './document-codec'
+import type { BlockDocument } from '../document-model/block-document'
+import { renderDocumentPreview as renderSchemaPreview } from './document-preview'
 
 /** 编辑器文档变化的统一载荷；`document` 仅在配置了 codec 时存在 */
 export interface BlockEditorChangeEvent<TDocument = unknown> {
@@ -35,6 +37,8 @@ export interface CreateBlockEditorOptions<TDocument = unknown> {
   i18n?: string | Partial<EditorI18n>
   uiConfig?: EditorUIConfig
   imageCaptionEnabled?: boolean
+  /** 内置本地历史：false 关闭，或传 storageKey 按文档隔离 */
+  versionHistory?: false | { enabled?: boolean; storageKey?: string }
   collaboration?: CollaborationOptions
   /** 宿主自定义 Tiptap 扩展（如附件节点）；内核不感知业务字段 */
   extensions?: Extensions
@@ -59,6 +63,10 @@ export interface BlockEditorInstance<TDocument = unknown> {
   readonly editable: boolean
   getJSON(): JSONContent
   getHTML(): string
+  /** 当前内容的 BlockDocument v2 契约形态（知识库/导出适配器用） */
+  getBlockDocument(): BlockDocument
+  /** 用 BlockDocument v2 替换内容（不涉及业务 codec） */
+  setBlockDocument(document: BlockDocument, options?: { emitUpdate?: boolean }): void
   /** 外部文档；未配置 codec 时返回 undefined */
   getDocument(): TDocument | undefined
   setContent(content: Content, options?: { emitUpdate?: boolean }): void
@@ -69,6 +77,11 @@ export interface BlockEditorInstance<TDocument = unknown> {
   ensureBlockIds(): void
   /** 重新按 resolveImageSrc 解析图片展示地址（异步资源地址就绪后调用） */
   refreshImageSources(): void
+  /**
+   * 用编辑器 schema 把外部文档只读渲染到目标容器（历史版本回显等）。
+   * 不修改 live editor，不触发 onChange。
+   */
+  renderDocumentPreview(target: HTMLElement, document: TDocument): void
   /**
    * 按映射重写块 id（服务端分配 id 后对齐用）。
    * 不触发 `onChange`，避免一次保存后的 id 对齐再次产生脏标记。
@@ -126,6 +139,7 @@ export function createBlockEditor<TDocument = unknown>(
     i18n: options.i18n,
     uiConfig: options.uiConfig,
     imageCaptionEnabled: options.imageCaptionEnabled,
+    versionHistory: options.versionHistory,
     collaboration: options.collaboration,
     extensions: options.extensions,
     onBlockAction: options.onBlockAction,
@@ -210,6 +224,13 @@ export function createBlockEditor<TDocument = unknown>(
     },
     getJSON: () => core.editor.getJSON(),
     getHTML: () => core.editor.getHTML(),
+    getBlockDocument: () => core.getBlockDocument(),
+    setBlockDocument: (document, setOptions = {}) => {
+      runSuppressed(() => {
+        core.setBlockDocument(document)
+      })
+      if (setOptions.emitUpdate) emitChange()
+    },
     getDocument: () => {
       if (!codec) return undefined
       instance.ensureBlockIds()
@@ -247,6 +268,19 @@ export function createBlockEditor<TDocument = unknown>(
       const refresh = (core.editor.commands as Record<string, unknown>).refreshImageSources
       if (typeof refresh !== 'function') return
       ;(refresh as () => boolean)()
+    },
+    renderDocumentPreview: (target, document) => {
+      const targetCodec = ensureCodec(codec, 'Rendering a document preview')
+      let content: JSONContent | string
+      try {
+        content = targetCodec.toEditor(document)
+      } catch (error) {
+        reportError(error, 'encode')
+        throw error
+      }
+      renderSchemaPreview(target, content, core.editor.schema, {
+        resolveImageSrc: options.resolveImageSrc,
+      })
     },
     remapBlockIds: (mapping) => {
       const remap = (core.editor.commands as Record<string, unknown>).remapBlockIds

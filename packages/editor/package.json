@@ -1,11 +1,12 @@
 {
   "name": "@block-editor/editor",
-  "version": "0.0.2",
+  "version": "0.0.7",
   "type": "module",
   "main": "dist/index.js",
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "document-model"
   ],
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -21,7 +22,9 @@
     },
     "./style.css": "./dist/style.css",
     "./dist/style.css": "./dist/style.css",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./document-model/schema.json": "./document-model/block-document.schema.json",
+    "./document-model/sample.json": "./document-model/examples/sample-block-document.json"
   },
   "scripts": {
     "clean": "node ./scripts/clean.mjs",

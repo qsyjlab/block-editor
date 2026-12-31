@@ -16,6 +16,12 @@ const BLOCK_NODE_TYPES = [
   'callout',
   'image',
   'horizontalRule',
+  'tableRow',
+  'tableCell',
+  'tableHeader',
+  'columns',
+  'column',
+  'tocBlock',
 ]
 
 /** 顶层块类型：以下节点在文档根部需要稳定 blockId */

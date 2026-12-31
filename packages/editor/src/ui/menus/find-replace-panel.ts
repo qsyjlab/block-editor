@@ -40,6 +40,7 @@ export class FindReplacePanel {
   private readonly disposeShortcuts: Array<() => void> = []
   private rafId: number | null = null
   private layoutRafId: number | null = null
+  private scrollRafId: number | null = null
   private readonly handleWindowResize = () => this.scheduleLayout()
   private readonly handleWindowScroll = () => this.scheduleLayout()
   private readonly handleViewportScroll = () => this.scheduleLayout()
@@ -98,13 +99,17 @@ export class FindReplacePanel {
     this.replaceInput.setAttribute('aria-label', this.i18n.replacePlaceholder)
 
     const replaceBtn = document.createElement('button')
-    replaceBtn.className = 'be-dialog-btn be-dialog-btn--secondary be-find-replace-btn'
+    replaceBtn.type = 'button'
+    replaceBtn.className = 'be-find-replace-btn be-find-replace-btn--secondary'
     replaceBtn.textContent = this.i18n.replace
+    replaceBtn.addEventListener('mousedown', (event) => event.preventDefault())
     replaceBtn.addEventListener('click', () => this.replaceCurrent())
 
     const replaceAllBtn = document.createElement('button')
-    replaceAllBtn.className = 'be-dialog-btn be-dialog-btn--primary be-find-replace-btn'
+    replaceAllBtn.type = 'button'
+    replaceAllBtn.className = 'be-find-replace-btn be-find-replace-btn--primary'
     replaceAllBtn.textContent = this.i18n.replaceAll
+    replaceAllBtn.addEventListener('mousedown', (event) => event.preventDefault())
     replaceAllBtn.addEventListener('click', () => this.replaceAll())
 
     this.replaceRow.append(this.replaceInput, replaceBtn, replaceAllBtn)
@@ -151,10 +156,18 @@ export class FindReplacePanel {
 
   private resolveScrollViewport() {
     const editorRoot = this.core.editor.options.element as HTMLElement
-    return (
-      (editorRoot.closest('[data-be-scroll-container="true"]') as HTMLElement | null) ||
-      (editorRoot.closest('.editor-scroll-area') as HTMLElement | null)
-    )
+    const marked = editorRoot.closest('[data-be-scroll-container="true"]') as HTMLElement | null
+    if (marked) return marked
+    // 嵌入宿主页面时编辑器自身不再滚动，向上找宿主的滚动容器（如知识库 .doc-scroll）
+    if (editorRoot.closest('[data-be-embedded="true"]')) {
+      let parent = editorRoot.parentElement
+      while (parent && parent !== document.body && parent !== document.documentElement) {
+        const overflowY = window.getComputedStyle(parent).overflowY
+        if (overflowY === 'auto' || overflowY === 'scroll') return parent
+        parent = parent.parentElement
+      }
+    }
+    return editorRoot.closest('.editor-scroll-area') as HTMLElement | null
   }
 
   private createIconButton(iconHtml: string, title: string) {
@@ -275,15 +288,31 @@ export class FindReplacePanel {
 
   private updatePanelPosition() {
     if (this.panel.style.display === 'none') return
+    const editorRoot = this.core.editor.options.element as HTMLElement | null
+    const embeddedRoot = editorRoot?.closest('[data-be-embedded="true"]') as HTMLElement | null
+    const embedded = Boolean(embeddedRoot)
     const viewportRect =
       this.scrollViewport?.getBoundingClientRect() || this.host.getBoundingClientRect()
     const hostRect = this.host.getBoundingClientRect()
     const panelRect = this.panel.getBoundingClientRect()
     const margin = 12
     const minWidth = 320
-    const maxWidth = Math.max(minWidth, viewportRect.width - margin * 2)
-    const targetTop = Math.max(margin, Math.round(viewportRect.top - hostRect.top + margin))
-    const targetRight = Math.max(margin, Math.round(hostRect.right - viewportRect.right + margin))
+    const toolbar = (embeddedRoot || editorRoot)?.querySelector('.toolbar') as HTMLElement | null
+    const toolbarRect = toolbar?.getBoundingClientRect()
+    // 嵌入模式下查找框跟随宿主滚动容器；工具栏吸顶时，查找框必须落在工具栏下方
+    const anchorTop = embedded
+      ? Math.max(viewportRect.top, toolbarRect?.bottom ?? viewportRect.top)
+      : viewportRect.top
+    const targetTop = embedded
+      ? Math.max(margin, Math.round(anchorTop - hostRect.top + margin))
+      : Math.round(viewportRect.top - hostRect.top + margin)
+    const targetRight = embedded
+      ? margin
+      : Math.max(margin, Math.round(hostRect.right - viewportRect.right + margin))
+    const availableWidth = embedded
+      ? Math.min(viewportRect.width, hostRect.width)
+      : viewportRect.width
+    const maxWidth = Math.max(minWidth, availableWidth - margin * 2)
     this.panel.style.top = `${targetTop}px`
     this.panel.style.right = `${targetRight}px`
     this.panel.style.maxWidth = `${Math.round(maxWidth)}px`
@@ -349,18 +378,29 @@ export class FindReplacePanel {
     this.focusActiveMatch()
   }
 
+  /**
+   * 高亮并滚动到当前匹配项。
+   * 注意：这里不能调用 editor.focus()——查找/替换输入框需要保持焦点，
+   * 否则按 Enter 后焦点会被编辑器抢走，后续输入直接落进正文。
+   * 选区只更新 ProseMirror state，滚动则等装饰节点更新后对 .be-find-match-active 做 scrollIntoView。
+   */
   private focusActiveMatch() {
     const storage = this.getStorage()
     if (storage.activeIndex < 0 || storage.activeIndex >= storage.matches.length) {
       return
     }
     const match = storage.matches[storage.activeIndex]
-    this.core.editor
-      .chain()
-      .focus()
-      .setTextSelection({ from: match.from, to: match.to })
-      .scrollIntoView()
-      .run()
+    this.core.editor.commands.setTextSelection({ from: match.from, to: match.to })
+    if (this.scrollRafId !== null) {
+      window.cancelAnimationFrame(this.scrollRafId)
+    }
+    this.scrollRafId = window.requestAnimationFrame(() => {
+      this.scrollRafId = null
+      const active = this.core.editor.view.dom.querySelector(
+        '.be-find-match-active',
+      ) as HTMLElement | null
+      active?.scrollIntoView({ block: 'center', inline: 'nearest' })
+    })
   }
 
   private replaceCurrent() {

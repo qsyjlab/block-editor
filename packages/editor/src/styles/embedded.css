@@ -1,0 +1,53 @@
+/*
+ * 嵌入宿主页面模式：知识库等页面自己控制正文列宽、页面滚动与外边距。
+ * 不改变编辑能力，只去掉编辑器自带的“纸面”视觉与固定内边距。
+ */
+[data-be-embedded='true'] {
+  height: auto !important;
+  min-height: 0;
+}
+
+[data-be-embedded='true'] .be-editor-workspace {
+  flex: none !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+[data-be-embedded='true'] .main-content {
+  overflow: visible;
+}
+
+[data-be-embedded='true'] .editor-scroll-area {
+  padding: 0;
+  overflow: visible;
+  height: auto;
+}
+
+[data-be-embedded='true'] .main-content {
+  width: 100%;
+}
+
+[data-be-embedded='true'] .editor-container {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-be-embedded='true'] .be-editor-content,
+[data-be-embedded='true'] .ProseMirror {
+  width: 100%;
+  min-height: var(--be-embedded-min-height, 160px);
+  outline: none;
+}
+
+[data-be-embedded='true'] .ProseMirror {
+  padding-top: var(--be-embedded-padding-top, 12px);
+}
+
+[data-be-embedded='true'] .ProseMirror > :first-child {
+  margin-top: 0;
+}

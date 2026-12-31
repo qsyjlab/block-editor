@@ -78,4 +78,37 @@ describe('VersionHistoryManager', () => {
     const latest = manager.listSnapshots()[0]
     expect(manager.getSnapshotContent(latest.id)).toEqual(buildDoc('a'))
   })
+
+  it('is fully inert when disabled (server-side history scenario)', () => {
+    const editor = createFakeEditor(buildDoc('a'))
+    const manager = new VersionHistoryManager(editor, { enabled: false })
+
+    expect(manager.enabled).toBe(false)
+    expect(manager.listSnapshots()).toEqual([])
+    expect(manager.getSnapshotContent('missing')).toBeNull()
+
+    manager.captureAutoSnapshot()
+    expect(manager.listSnapshots()).toEqual([])
+    expect(manager.createManualSnapshot('manual')).toBeNull()
+    expect(manager.restoreSnapshot('missing')).toBe(false)
+  })
+
+  it('scopes persistence by custom storageKey instead of pathname', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value)
+      },
+    })
+    try {
+      const manager = new VersionHistoryManager(createFakeEditor(buildDoc('a')), {
+        storageKey: 'kb-doc-1',
+      })
+      expect(store.has('kb-doc-1')).toBe(true)
+      expect(manager.listSnapshots()).toHaveLength(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

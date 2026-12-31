@@ -3,6 +3,9 @@
 @import './list.css';
 @import './table-interaction.css';
 @import './version-history-panel.css';
+@import './version-history-view.css';
+@import './document-preview.css';
+@import './embedded.css';
 
 :root {
   /* Semantic tokens - light */
@@ -53,6 +56,25 @@
   /* Layout */
   --toolbar-height: 48px;
   --sidebar-width: 240px;
+
+  /* Layering: 编辑器内部层级统一从 500 起，整体低于宿主 UI（Element Plus 2000） */
+  --be-z-toolbar: 500;
+  --be-z-drop-indicator: 505;
+  --be-z-inline-panel: 510;
+  --be-z-block-handle: 520;
+  --be-z-table-handle: 522;
+  --be-z-table-block-handle: 525;
+  --be-z-block-handle-menu: 530;
+  --be-z-table-cell-handle: 535;
+  --be-z-columns-indicator: 540;
+  --be-z-selection-toolbar: 550;
+  --be-z-tooltip: 560;
+  --be-z-dropdown: 570;
+  --be-z-link-preview: 575;
+  --be-z-callout-popup: 580;
+  --be-z-layer-root: 600;
+  --be-z-image-viewer: 700;
+  --be-z-dialog: 710;
 }
 
 [data-be-theme='dark'] {
@@ -142,7 +164,7 @@
   width: 240px; /* Slightly narrower */
   display: none;
   flex-direction: column;
-  z-index: 10000;
+  z-index: var(--be-z-dropdown);
   user-select: none;
   padding: 16px;
 }
@@ -402,6 +424,16 @@
   overflow: hidden;
 }
 
+[data-be-sticky-toolbar='true'] .be-editor-toolbar-container {
+  /* 让工具栏的 sticky 包含块变成整个编辑器根，而不是只包住工具栏的小容器 */
+  display: contents;
+}
+
+[data-be-sticky-toolbar='true'] .be-editor-toolbar-container .toolbar {
+  position: sticky;
+  top: var(--be-sticky-toolbar-top, 0px);
+}
+
 .toolbar {
   min-height: 40px;
   background: var(--paper-bg);
@@ -410,7 +442,7 @@
   align-items: center;
   padding: 8px 16px;
   gap: 8px;
-  z-index: 5;
+  z-index: var(--be-z-toolbar);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text-color) 10%, transparent);
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -821,12 +853,39 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 }
 
 /* Table - Feishu baseline：1px 外框 + 内网格、表头透明、等宽列 */
+.ProseMirror .tableWrapper {
+  overflow-x: auto;
+  overflow-y: visible;
+  max-width: 100%;
+  padding: 2px 2px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-color) 26%, transparent) transparent;
+}
+
+.ProseMirror .tableWrapper::-webkit-scrollbar {
+  height: 8px;
+}
+
+.ProseMirror .tableWrapper::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ProseMirror .tableWrapper::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-color) 26%, transparent);
+  border-radius: 999px;
+}
+
+.ProseMirror .tableWrapper::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-color) 40%, transparent);
+}
+
 .ProseMirror table {
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  /* 飞书表格为固定列宽（默认 100px/列），不随容器拉伸 */
-  width: auto;
+  /* 飞书表格为固定列宽（默认 100px/列）：宽度由列数决定，超出容器横向滚动，不压缩列宽 */
+  width: max-content;
+  min-width: 0;
   /* 上边距给表格外侧功能条/插入点留出空间（飞书同样不压住上一段文本） */
   margin: 24px 0 12px;
   border: 1px solid var(--table-border-color);
@@ -842,7 +901,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 .ProseMirror td,
 .ProseMirror th {
   width: 100px;
-  min-width: 1em;
+  min-width: 100px;
   padding: 8px;
   border: 0;
   border-right: 1px solid var(--table-border-color);
@@ -922,7 +981,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   align-items: center;
   justify-content: center;
   cursor: grab;
-  z-index: 240046;
+  z-index: var(--be-z-table-handle);
   box-shadow: 0 8px 20px color-mix(in srgb, var(--text-color) 18%, transparent);
   transition: all 0.16s ease;
 }
@@ -1028,6 +1087,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 /* Table Bubble Menu */
 .table-bubble-menu {
   display: flex;
+  position: fixed !important;
   background: var(--paper-bg);
   border-radius: 6px;
   box-shadow: 0 4px 12px color-mix(in srgb, var(--text-color) 18%, transparent);
@@ -1171,7 +1231,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   line-height: 1.35;
   max-width: min(260px, calc(100vw - 24px));
   pointer-events: none;
-  z-index: 200000;
+  z-index: var(--be-z-tooltip);
   opacity: 0;
   transform: translateY(4px) scale(0.96); /* Subtle initial state for animation */
   transition:
@@ -1278,7 +1338,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   max-height: min(360px, calc(100vh - 24px));
   overflow-y: auto;
   display: none; /* toggled by JS */
-  z-index: 10000;
+  z-index: var(--be-z-dropdown);
   /* 挂到 UI 层根时父级是 pointer-events:none，必须显式恢复，否则点击穿透 */
   pointer-events: auto;
   /* transform-origin set from top to match the slide-down animation */
@@ -1445,7 +1505,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   min-width: 240px;
   max-height: min(70vh, 560px);
   overflow-y: auto;
-  z-index: 240040 !important;
+  z-index: var(--be-z-block-handle-menu) !important;
   pointer-events: auto !important;
   cursor: default;
   user-select: none;
@@ -1599,7 +1659,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 
 .be-block-handle[data-be-handle-in-table-cell='true'] {
   position: fixed;
-  z-index: 240105;
+  z-index: var(--be-z-table-cell-handle);
 }
 
 .be-block-handle[data-be-handle-in-table-cell='true']::before {
@@ -1643,10 +1703,9 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   align-items: center;
 }
 
-/* 表级块 handle：必须高于通用块手柄(240091)才能被点击（H3.11），
-   但必须低于热区/插入点层(240100)，否则列插入点被手柄遮挡点不到。 */
+/* 表级块 handle：高于通用块手柄与表格 handle，保证表格左上角手柄可点击（H3.11） */
 .be-block-handle--table-block {
-  z-index: 240095 !important;
+  z-index: var(--be-z-table-block-handle) !important;
   pointer-events: auto;
 }
 
@@ -1762,7 +1821,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
 
 .be-slash-menu {
   position: fixed;
-  z-index: 10000;
+  z-index: var(--be-z-dropdown);
   min-width: 280px;
   max-height: min(70vh, 420px);
   padding: 6px;
@@ -1882,7 +1941,27 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   .table-bubble-menu,
   .global-tooltip,
   .comment-panel,
-  .outline-sidebar {
+  .outline-sidebar,
+  .be-block-handle,
+  .be-block-handle-menu,
+  .be-multiselect-bar,
+  .be-block-multiselect-overlays,
+  .be-table-chrome,
+  .be-table-interaction,
+  .be-table-toolbar,
+  .be-table-handle,
+  .be-table-insert-control,
+  .be-table-trigger-layer,
+  .be-table-insert-picker,
+  .be-table-insert-dot,
+  .be-table-axis-zone,
+  .be-table-column-selection-bar,
+  .be-table-row-selection-bar,
+  .be-table-insert-indicator,
+  .be-table-insert-tooltip,
+  .be-selection-tooltip,
+  .be-inline-toolbar,
+  .be-slash-menu {
     display: none !important;
   }
 
@@ -1914,6 +1993,22 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
     color: var(--text-color);
   }
 
+  /* 分页时不要把段落/列表/代码行从中间切开 */
+  .ProseMirror p,
+  .ProseMirror h1,
+  .ProseMirror h2,
+  .ProseMirror h3,
+  .ProseMirror h4,
+  .ProseMirror h5,
+  .ProseMirror h6,
+  .ProseMirror li,
+  .ProseMirror blockquote,
+  .ProseMirror pre,
+  .ProseMirror figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   /* Optimize Table for print */
   .ProseMirror table {
     page-break-inside: auto;
@@ -1939,7 +2034,7 @@ ul[data-type='taskList'] li[data-checked='true'] input[type='checkbox'] {
   position: absolute;
   top: 8px;
   left: 12px;
-  z-index: 220;
+  z-index: var(--be-z-selection-toolbar);
   display: none;
   align-items: center;
   gap: 2px;
@@ -1997,7 +2092,7 @@ html[data-be-marquee-selecting='1'] .ProseMirror {
   position: absolute;
   top: 10px;
   right: 10px;
-  z-index: 260;
+  z-index: var(--be-z-inline-panel);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2048,8 +2143,42 @@ html[data-be-marquee-selecting='1'] .ProseMirror {
 
 .be-find-replace-btn {
   height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--paper-bg);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.be-find-replace-btn--secondary:hover {
+  background: var(--surface-soft);
+  color: var(--text-color);
+}
+
+.be-find-replace-btn--primary {
+  border-color: var(--primary-color);
+  background: var(--primary-color);
+  color: var(--btn-active-color);
+}
+
+.be-find-replace-btn--primary:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+.be-find-replace-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary-color) 40%, transparent);
+  outline-offset: 1px;
 }
 
 .be-find-match {
@@ -2113,7 +2242,7 @@ html[data-be-marquee-selecting='1'] .ProseMirror {
 .be-dialog-overlay {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: var(--be-z-dialog);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2347,7 +2476,7 @@ html[data-be-marquee-selecting='1'] .ProseMirror {
 
 .be-link-preview-tooltip {
   position: fixed;
-  z-index: 10020;
+  z-index: var(--be-z-link-preview);
   max-width: 320px;
   padding: 8px 10px;
   background: var(--tooltip-bg);
@@ -2676,6 +2805,31 @@ html[data-be-marquee-selecting='1'] .ProseMirror {
   bottom: 0;
   width: 2px;
   background: var(--primary-color);
-  z-index: 240200;
+  z-index: var(--be-z-columns-indicator);
   pointer-events: none;
+}
+
+/*
+ * 弹窗打开期间隐藏编辑器自身的悬浮 chrome（块手柄/表格工具条/选区工具条等）。
+ * 弹窗打开时统一隐藏这些编辑态悬浮 chrome；即使 z-index 已统一到 500+，也避免残留交互/视觉干扰。
+ */
+body.be-modal-open .be-block-handle,
+body.be-modal-open .be-block-handle-menu,
+body.be-modal-open .be-table-chrome,
+body.be-modal-open .be-table-handle,
+body.be-modal-open .be-multiselect-bar,
+body.be-modal-open .be-selection-tooltip,
+body.be-modal-open .be-inline-toolbar,
+body.be-modal-open .be-image-align-bar,
+body.be-modal-open .be-image-toolbar,
+body.be-modal-open .be-slash-menu,
+body.be-modal-open .be-table-insert-picker,
+body.be-modal-open .be-columns-width-indicator,
+body.be-modal-open .be-color-picker-dropdown,
+body.be-modal-open .be-find-replace-panel,
+body.be-modal-open .toolbar-dropdown-menu,
+body.be-modal-open .toolbar-more-menu,
+body.be-modal-open .global-tooltip,
+body.be-modal-open .tippy-box[data-theme~='be-selection-toolbar'] {
+  display: none !important;
 }

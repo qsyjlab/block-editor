@@ -23,6 +23,8 @@ export class TableChromeView {
   private reorderLine: HTMLElement
   private i18n: TableChromeI18n
   private dotsSignature = ''
+  private clipLeft = 0
+  private clipRight = 0
 
   constructor(host: HTMLElement, i18n: TableChromeI18n) {
     this.i18n = i18n
@@ -91,8 +93,24 @@ export class TableChromeView {
 
   /** 显示/刷新功能条与圆点；只有几何变化时才重建圆点。 */
   showFrame(ctx: TableContext) {
-    this.place(this.topBand, bandRectOf(ctx, 'column'))
-    this.place(this.leftBand, bandRectOf(ctx, 'row'))
+    const wrapper = ctx.table.closest('.tableWrapper') as HTMLElement | null
+    const wrapperRect = wrapper?.getBoundingClientRect()
+    this.clipLeft = wrapperRect ? Math.max(ctx.rect.left, wrapperRect.left) : ctx.rect.left
+    this.clipRight = wrapperRect ? Math.min(ctx.rect.right, wrapperRect.right) : ctx.rect.right
+    // 兜底：整个 chrome 层按表格横向范围（左右各留 24px 给圆点/功能条）硬裁剪，
+    // 即使功能条/圆点在缩进或横向滚动时算出了超出表格的范围，也不会画到编辑器/侧栏上。
+    const chromeLeft = Math.max(0, this.clipLeft - 24)
+    const chromeRight = Math.min(window.innerWidth, this.clipRight + 24)
+    this.root.style.clipPath = `inset(0px ${Math.max(0, window.innerWidth - chromeRight)}px 0px ${chromeLeft}px)`
+
+    // 宽表横向滚动时，功能条/圆点只覆盖滚动视口内可见的部分，避免画到右侧面板上。
+    const topBand = bandRectOf(ctx, 'column')
+    topBand.left = this.clipLeft
+    topBand.width = Math.max(0, this.clipRight - this.clipLeft)
+    this.place(this.topBand, topBand)
+    const leftBand = bandRectOf(ctx, 'row')
+    leftBand.left = this.clipLeft - (ctx.rect.left - leftBand.left)
+    this.place(this.leftBand, leftBand)
     this.topBand.style.display = 'block'
     this.leftBand.style.display = 'block'
 
@@ -112,6 +130,8 @@ export class TableChromeView {
       round(rect.height),
       ctx.columnBoundaries.map(round).join(','),
       ctx.rowBoundaries.map(round).join(','),
+      round(this.clipLeft),
+      round(this.clipRight),
     ].join('|')
   }
 
@@ -140,7 +160,19 @@ export class TableChromeView {
     dot.dataset.axis = axis
     dot.dataset.boundary = String(boundary)
     dot.setAttribute('aria-label', label)
-    this.place(dot, dotRectOf(ctx, axis, boundary))
+    const rect = dotRectOf(ctx, axis, boundary)
+    if (axis === 'column') {
+      const centerX = rect.left + rect.width / 2
+      if (centerX < this.clipLeft - 6 || centerX > this.clipRight + 6) {
+        dot.style.display = 'none'
+        return dot
+      }
+    } else {
+      // 行方向的圆点固定在可见区域左缘；表格横向滚出后不能跟着跑到面板外
+      const centerX = this.clipLeft - 16
+      rect.left = centerX - rect.width / 2
+    }
+    this.place(dot, rect)
     return dot
   }
 

@@ -55,6 +55,16 @@ export interface EditorUILayoutDefinition {
 
 export interface EditorUIRendererOptions {
   toolbarMode?: ToolbarMode
+  /**
+   * 嵌入页面模式：去掉编辑器“纸面”背景、阴影、40px 内边距与固定宽度约束，
+   * 让编辑器适配宿主文档列（页面自己负责滚动与正文宽度）。
+   */
+  embedded?: boolean
+  /**
+   * 工具栏吸顶：在宿主滚动容器（祖先可滚动元素）内 sticky。
+   * 通常与 embedded 搭配，配合宿主 `data-be-scroll-container="true"` 使用。
+   */
+  stickyToolbar?: boolean
   commentPanelDefaultVisible?: boolean
   theme?: EditorThemeMode
   i18n?: string | Partial<EditorI18n>
@@ -98,9 +108,11 @@ function createPresetLayoutBuilder(
     container.style.minHeight = '0'
 
     const toolbarContainer = document.createElement('div')
+    toolbarContainer.className = 'be-editor-toolbar-container'
     container.appendChild(toolbarContainer)
 
     const workspace = document.createElement('div')
+    workspace.className = 'be-editor-workspace'
     workspace.style.display = 'flex'
     workspace.style.flex = '1'
     workspace.style.width = '100%'
@@ -233,6 +245,8 @@ export class EditorUIRenderer {
     this.container.classList.add('be-editor-root')
     this.options = {
       toolbarMode: normalizedOptions.toolbarMode || 'top',
+      embedded: normalizedOptions.embedded ?? false,
+      stickyToolbar: normalizedOptions.stickyToolbar ?? false,
       commentPanelDefaultVisible: normalizedOptions.commentPanelDefaultVisible ?? false,
       theme: normalizedOptions.theme || 'auto',
       i18n: normalizedOptions.i18n,
@@ -244,6 +258,13 @@ export class EditorUIRenderer {
       plugins: normalizedOptions.plugins,
       layout: normalizedOptions.layout,
       readonly: normalizedOptions.readonly,
+    }
+
+    if (this.options.embedded) {
+      this.container.dataset.beEmbedded = 'true'
+    }
+    if (this.options.stickyToolbar) {
+      this.container.dataset.beStickyToolbar = 'true'
     }
 
     this.i18n = resolveEditorI18n(this.options.i18n || this.editorCore.i18n)
@@ -516,6 +537,7 @@ export class EditorUIRenderer {
     }
 
     const workspace = document.createElement('div')
+    workspace.className = 'be-editor-workspace'
     workspace.style.display = 'flex'
     workspace.style.flex = '1'
     workspace.style.overflow = 'hidden'

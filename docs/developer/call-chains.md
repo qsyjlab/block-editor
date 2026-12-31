@@ -913,3 +913,88 @@ mousedown image\
 
 - `packages/editor/src/export/Exporter.ts`
 - `apps/playground/tests/e2e/regression.spec.ts`（H4.7）
+
+## 48. 历史版本浏览能力链路（外部数据源）
+
+宿主创建 `VersionHistoryController({ source, diff, canRestore, canCreate, onRestored, onCreated })`\
+-> 宿主调用 `controller.load()`\
+-> `source.list({ page, pageSize })` -> state.entries/total/hasMore\
+-> 默认选中第一条 -> `source.load(entry)` -> state.content/contentStatus\
+-> 宿主挂载 `VersionHistoryView({ controller, renderPreview, slots })`\
+-> view 订阅 state，渲染列表/预览/diff/footer\
+-> 用户切换版本 -> `controller.select(id)`（token 防竞态）\
+-> 切换到 diff -> `source.current()` + 宿主 `diff(version, current)` -> state.diffRows/diffCounts\
+-> 恢复 -> 宿主 `confirmRestore` -> `source.restore(entry)` -> `onRestored(entry)` -> reload + `controller.load(1)`\
+-> 关闭 -> `view.destroy()` + `controller.destroy()`（取消订阅/在途结果）。
+
+本地快照模式：
+
+`createLocalVersionHistorySource(manager)` -> `list/load/current/create/restore` 映射 `VersionHistoryManager`\
+-> `versionHistory: { enabled: false }` 可关闭本地快照；`storageKey` 可按文档隔离。
+
+关键文件：
+
+- `packages/editor/src/version-history/controller.ts`
+- `packages/editor/src/version-history/view.ts`
+- `packages/editor/src/version-history/types.ts`
+- `packages/editor/src/version-history/local-source.ts`
+- `packages/editor/src/styles/version-history-view.css`
+- `packages/editor/src/core/VersionHistory.ts`
+
+## 49. 编辑器 schema 只读预览链路（历史版本回显）
+
+`RichBlockEditor.renderDocumentPreview(host, content)`\
+-> `BlockEditorInstance.renderDocumentPreview(host, document)`\
+-> `codec.toEditor(document)`（外部文档 -> Tiptap JSON）\
+-> `PMNode.fromJSON(schema, content)`\
+-> 顶层节点逐个 `DOMSerializer.serializeNode()`；`image` 节点单独按 ImageEnhanced figure 结构输出（`resolveImageSrc` + 图注 + 对齐，不挂编辑控件）\
+-> 写入 `.be-document-preview.ProseMirror`，不触碰 live editor、不触发 `onChange`。
+
+知识库附加：附件块不在编辑器 schema 中，由 `renderKnowledgeVersionAttachments()` 追加在正文末尾；编辑器未挂载时回退 `renderKnowledgeVersionPreview()` 内置块渲染。
+
+关键文件：
+
+- `packages/editor/src/integration/document-preview.ts`
+- `packages/editor/src/integration/createBlockEditor.ts`
+- `packages/editor/src/styles/document-preview.css`
+- `micro-apps/knowledge-manager/src/views/knowledge/components/RichBlockEditor.vue`
+- `micro-apps/knowledge-manager/src/views/knowledge/version/preview.ts`
+
+## 50. 嵌入模式与编辑器弹窗层级链路
+
+嵌入模式：`createBlockEditor({ ui: { embedded: true } })`\
+-> `EditorUIRenderer` 在容器上写 `data-be-embedded="true"`\
+-> `embedded.css` 去掉 `.editor-container` 纸面/内边距/固定宽度，滚动交给宿主页面。
+
+弹窗模态：`Dialog.show()`\
+-> `document.body.classList.add('be-modal-open')`（多个弹窗计数，最后一个关闭时移除）\
+-> `index.css` 隐藏块手柄/表格 chrome/选区工具条等挂 body 的编辑器 chrome（它们 z-index 在 240xxx/10000，无法靠 2000 的遮罩层级压住）\
+-> `.be-dialog-overlay` 使用 `z-index: 2000`，与 Element Plus 同层。
+
+关键文件：
+
+- `packages/editor/src/ui/EditorUIRenderer.ts`
+- `packages/editor/src/styles/embedded.css`
+- `packages/editor/src/ui/components/dialog.ts`
+- `packages/editor/src/styles/index.css`
+
+## 51. 编辑器 z-index 统一层级
+
+`:root` 定义 `--be-z-*` token（500–710），所有顶层浮层消费 token，不再写 240xxx / 10000：
+
+- 500 toolbar → 505 drop indicator → 510 inline panel → 520 block handle → 522 table handle → 525 table block handle → 530 handle menu → 535 table cell handle → 540 columns indicator → 550 selection toolbar → 560 tooltip → 570 dropdown → 575 link preview → 580 callout popup → 600 layer root → 700 image viewer → 710 dialog；
+- 局部 stacking context 内仍保留 1/2/10/79/80/81 等相对值；
+- 整体低于 Element Plus 2000；弹窗打开时 `Dialog` 的 `be-modal-open` 兜底隐藏块手柄/表格 chrome。
+
+关键文件：
+
+- `packages/editor/src/styles/index.css`
+- `packages/editor/src/ui/layer-root.ts`
+- `docs/developer/z-index-scale.md`
+
+## 52. 查找替换焦点、吸顶工具栏与宿主滚动（0.0.7）
+
+- 查找/替换：`FindReplacePanel.open()` 聚焦查找框；`move()/replaceCurrent()/replaceAll()` 只更新 ProseMirror 选区并对 `.be-find-match-active` 调 `scrollIntoView`，不再调用 `editor.focus()`；替换按钮使用独立 `.be-find-replace-btn` 样式，不再复用 `.be-dialog-btn`。
+- 弹层定位：`resolveScrollViewport()` 优先 `[data-be-scroll-container="true"]`；`embedded` 模式下自动向上查找 `overflow-y: auto|scroll` 祖先；`updatePanelPosition()` 在吸顶工具栏下方 12px 定位。
+- 吸顶：`ui.stickyToolbar` 在编辑器根写 `data-be-sticky-toolbar="true"`；预设布局给工具栏容器加 `.be-editor-toolbar-container`，CSS `display: contents` 让 `.toolbar` 的 sticky 包含块变成编辑器根；`embedded` 模式放宽编辑器根/工作区/主内容区高度与 `overflow`，让宿主滚动容器接管滚动。
+- 工具栏历史入口：0.0.7 起从 `defaultToolbarItems` 移除，`VersionHistoryPanel` 标记 deprecated；历史能力走 `versionHistory` 外部 source。

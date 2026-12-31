@@ -644,6 +644,9 @@ class BlockMultiSelectOverlayView {
     if ((event.target as HTMLElement)?.closest('.be-table-toolbar')) return
     if ((event.target as HTMLElement)?.closest('.be-selection-tooltip')) return
     if ((event.target as HTMLElement)?.closest('.be-columns-controls, .be-columns-divider-handle')) return
+    // 表格内拖拽属于单元格范围选择（CellSelection）；表格 chrome 负责行列选择，
+    // 不能被整块 marquee 抢走，否则出现整块多选描边与单元格选区叠加。
+    if ((event.target as HTMLElement)?.closest('table, .be-table-chrome')) return
 
     const bounds = this.getCanvasBounds()
     if (!bounds) return

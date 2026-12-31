@@ -252,7 +252,7 @@ export class ColorPicker {
           left: `${x}px`,
           top: `${y}px`,
           position: 'fixed',
-          zIndex: '9999', // Ensure it's on top
+          zIndex: 'var(--be-z-dropdown, 570)',
           width: 'max-content', // Allow content to determine width or constrain it
           maxWidth: '320px', // Prevent it from getting too wide
         })

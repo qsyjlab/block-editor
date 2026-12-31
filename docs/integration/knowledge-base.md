@@ -153,7 +153,7 @@ auth-zero 侧临时规避（写在业务侧 `package.json`）：
 
 - 工具栏：`uiConfig.toolbar.hiddenCommands` / `preset`。
 - 模块：`layout.modules.{outline,commentPanel,...}.enabled = false`。
-- 协作：`collaboration.enabled = false`（默认关闭）。
+- 协作：`collaboration.enabled = false`（默认关闭）；接入 ws 时可用 `collaboration.providerOptions.params = { ticket }` 传短期鉴权参数（y-websocket 会拼到 URL 查询串）。
 - 仍需注意：快捷键（如 Mod+B）目前没有统一 disable 列表；若知识库 schema 不存 marks，
   建议在宿主侧明确「接受降级」或后续补 schema，而不是在编辑器内核里做知识库特判。
 

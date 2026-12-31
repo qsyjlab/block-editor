@@ -49,6 +49,9 @@ function collectBlockTexts(content: JSONContent | null): Set<string> {
 /**
  * 飞书式历史记录：右侧版本列表 + 主画布只读预览 + 顶部返回/翻页 banner。
  * 数据仍来自 VersionHistoryManager，预览只做静态渲染，不写回编辑器。
+ *
+ * @deprecated 0.0.7 起默认工具栏入口已移除，本面板暂时下线；
+ * 历史能力请使用 `versionHistory` 外部 source + `VersionHistoryController` / `VersionHistoryView`。
  */
 export class VersionHistoryPanel {
   private readonly core: EditorCore

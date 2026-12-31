@@ -83,7 +83,7 @@ function attachTypeSwitcher(
     popup.className = 'be-callout-switcher-menu'
     popup.setAttribute('aria-label', switchTypeTitle)
     popup.style.position = 'fixed'
-    popup.style.zIndex = '99999'
+    popup.style.zIndex = 'var(--be-z-callout-popup, 580)'
 
     CALLOUT_TYPES.forEach((t) => {
       const s = styles[t]

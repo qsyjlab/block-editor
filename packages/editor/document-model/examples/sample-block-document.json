@@ -1,0 +1,273 @@
+{
+  "version": 2,
+  "defaults": {
+    "fontFamily": "PingFang SC",
+    "fontSize": 16,
+    "lineHeight": 1.6,
+    "textColor": "#1f2329",
+    "backgroundColor": "#ffffff"
+  },
+  "metadata": {
+    "title": "BlockDocument v2 契约样例",
+    "createdAt": "2026-12-17T00:00:00.000Z",
+    "updatedAt": "2026-12-17T00:00:00.000Z",
+    "source": { "format": "docx", "fileName": "sample.docx" }
+  },
+  "exportProfile": {
+    "page": {
+      "size": "a4",
+      "orientation": "portrait",
+      "margin": { "top": 96, "right": 96, "bottom": 96, "left": 96 }
+    },
+    "header": "Block Editor 文档",
+    "footer": "内部资料",
+    "pageNumber": true
+  },
+  "blocks": [
+    {
+      "id": "b_heading_1",
+      "type": "heading",
+      "attrs": { "level": 1, "textAlign": "left", "spaceAfter": 16 },
+      "content": [
+        {
+          "type": "text",
+          "text": "BlockDocument v2 契约样例",
+          "marks": [
+            { "type": "bold" },
+            { "type": "textStyle", "attrs": { "fontSize": 28, "fontFamily": "PingFang SC", "color": "#1f2329" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b_paragraph_1",
+      "type": "paragraph",
+      "attrs": { "textAlign": "justify", "lineHeight": 1.6, "spaceBefore": 8, "spaceAfter": 8, "indent": { "left": 32, "firstLine": 32 } },
+      "content": [
+        { "type": "text", "text": "这段文字覆盖 " },
+        { "type": "text", "text": "粗体", "marks": [{ "type": "bold" }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "斜体", "marks": [{ "type": "italic" }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "下划线", "marks": [{ "type": "underline" }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "删除线", "marks": [{ "type": "strike" }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "行内代码", "marks": [{ "type": "code" }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "链接", "marks": [{ "type": "link", "attrs": { "href": "https://example.com" } }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "高亮", "marks": [{ "type": "highlight", "attrs": { "color": "#ffe58f" } }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "上标", "marks": [{ "type": "superscript" }] },
+        { "type": "text", "text": "、" },
+        { "type": "text", "text": "下标", "marks": [{ "type": "subscript" }] },
+        { "type": "hardBreak" },
+        { "type": "text", "text": "第二行：字号/字体/颜色示例", "marks": [{ "type": "textStyle", "attrs": { "fontSize": 14, "fontFamily": "Microsoft YaHei", "color": "#d4380d", "backgroundColor": "#fffbe6" } }] }
+      ]
+    },
+    {
+      "id": "b_heading_2",
+      "type": "heading",
+      "attrs": { "level": 2, "textAlign": "left", "spaceBefore": 20, "spaceAfter": 8 },
+      "content": [{ "type": "text", "text": "1. 列表" }]
+    },
+    {
+      "id": "b_bullet_1",
+      "type": "bulletList",
+      "attrs": { "indent": { "left": 32 }, "lineHeight": 1.6 },
+      "content": [
+        {
+          "id": "b_bullet_item_1",
+          "type": "listItem",
+          "content": [
+            { "id": "b_bullet_p_1", "type": "paragraph", "content": [{ "type": "text", "text": "一级无序项" }] },
+            {
+              "id": "b_bullet_nested_1",
+              "type": "bulletList",
+              "content": [
+                {
+                  "id": "b_bullet_item_2",
+                  "type": "listItem",
+                  "content": [
+                    { "id": "b_bullet_p_2", "type": "paragraph", "content": [{ "type": "text", "text": "二级无序项" }] }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b_ordered_1",
+      "type": "orderedList",
+      "attrs": { "start": 3, "style": "decimal", "indent": { "left": 32 }, "lineHeight": 1.6 },
+      "content": [
+        {
+          "id": "b_ordered_item_1",
+          "type": "listItem",
+          "content": [
+            { "id": "b_ordered_p_1", "type": "paragraph", "content": [{ "type": "text", "text": "从 3 开始编号的第一步" }] }
+          ]
+        },
+        {
+          "id": "b_ordered_item_2",
+          "type": "listItem",
+          "content": [
+            { "id": "b_ordered_p_2", "type": "paragraph", "content": [{ "type": "text", "text": "第二步" }] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b_task_1",
+      "type": "taskList",
+      "attrs": { "indent": { "left": 32 } },
+      "content": [
+        {
+          "id": "b_task_item_1",
+          "type": "taskItem",
+          "attrs": { "checked": true },
+          "content": [
+            { "id": "b_task_p_1", "type": "paragraph", "content": [{ "type": "text", "text": "已完成事项" }] }
+          ]
+        },
+        {
+          "id": "b_task_item_2",
+          "type": "taskItem",
+          "attrs": { "checked": false },
+          "content": [
+            { "id": "b_task_p_2", "type": "paragraph", "content": [{ "type": "text", "text": "未完成事项" }] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b_quote_1",
+      "type": "blockquote",
+      "attrs": { "lineHeight": 1.6 },
+      "content": [
+        {
+          "id": "b_quote_p_1",
+          "type": "paragraph",
+          "content": [{ "type": "text", "text": "引用块可以包含多个块。" }]
+        },
+        {
+          "id": "b_quote_p_2",
+          "type": "paragraph",
+          "content": [{ "type": "text", "text": "第二段引用。" }]
+        }
+      ]
+    },
+    {
+      "id": "b_code_1",
+      "type": "codeBlock",
+      "attrs": { "language": "ts" },
+      "text": "interface BlockDocument {\n  version: 2\n  blocks: BlockNode[]\n}"
+    },
+    {
+      "id": "b_callout_1",
+      "type": "callout",
+      "attrs": { "calloutType": "info", "lineHeight": 1.6 },
+      "content": [
+        {
+          "id": "b_callout_p_1",
+          "type": "paragraph",
+          "content": [{ "type": "text", "text": "Callout 内部是完整的块内容。", "marks": [{ "type": "bold" }] }]
+        }
+      ]
+    },
+    {
+      "id": "b_table_1",
+      "type": "table",
+      "attrs": { "columnWidths": [180, 180, 280], "headerRows": 1 },
+      "content": [
+        {
+          "id": "b_row_1",
+          "type": "tableRow",
+          "attrs": { "height": 40 },
+          "content": [
+            {
+              "id": "b_cell_1",
+              "type": "tableHeader",
+              "attrs": { "colspan": 2, "backgroundColor": "#f5f6f7", "verticalAlign": "middle" },
+              "content": [{ "id": "b_cell_p_1", "type": "paragraph", "content": [{ "type": "text", "text": "合并表头" }] }]
+            },
+            {
+              "id": "b_cell_2",
+              "type": "tableHeader",
+              "attrs": { "backgroundColor": "#f5f6f7", "verticalAlign": "middle" },
+              "content": [{ "id": "b_cell_p_2", "type": "paragraph", "content": [{ "type": "text", "text": "状态" }] }]
+            }
+          ]
+        },
+        {
+          "id": "b_row_2",
+          "type": "tableRow",
+          "content": [
+            {
+              "id": "b_cell_3",
+              "type": "tableCell",
+              "attrs": { "rowspan": 2, "verticalAlign": "top" },
+              "content": [{ "id": "b_cell_p_3", "type": "paragraph", "content": [{ "type": "text", "text": "跨两行" }] }]
+            },
+            {
+              "id": "b_cell_4",
+              "type": "tableCell",
+              "content": [{ "id": "b_cell_p_4", "type": "paragraph", "content": [{ "type": "text", "text": "单元格支持块内容" }] }]
+            },
+            {
+              "id": "b_cell_5",
+              "type": "tableCell",
+              "content": [
+                { "id": "b_cell_p_5", "type": "paragraph", "content": [{ "type": "text", "text": "进行中" }] },
+                { "id": "b_cell_list_1", "type": "bulletList", "content": [{ "id": "b_cell_item_1", "type": "listItem", "content": [{ "id": "b_cell_p_6", "type": "paragraph", "content": [{ "type": "text", "text": "嵌套列表" }] }] }] }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b_image_1",
+      "type": "image",
+      "attrs": {
+        "source": { "fileId": "file_123", "url": "https://example.com/preview.png" },
+        "alt": "示意图",
+        "caption": "图片说明",
+        "width": 480,
+        "height": 270,
+        "align": "center"
+      }
+    },
+    {
+      "id": "b_columns_1",
+      "type": "columns",
+      "attrs": { "columnCount": 2 },
+      "content": [
+        {
+          "id": "b_column_1",
+          "type": "column",
+          "attrs": { "width": 60 },
+          "content": [{ "id": "b_col_p_1", "type": "paragraph", "content": [{ "type": "text", "text": "左栏" }] }]
+        },
+        {
+          "id": "b_column_2",
+          "type": "column",
+          "attrs": { "width": 40 },
+          "content": [{ "id": "b_col_p_2", "type": "paragraph", "content": [{ "type": "text", "text": "右栏" }] }]
+        }
+      ]
+    },
+    {
+      "id": "b_toc_1",
+      "type": "tocBlock",
+      "attrs": { "maxLevel": 3 }
+    },
+    {
+      "id": "b_hr_1",
+      "type": "horizontalRule"
+    }
+  ]
+}

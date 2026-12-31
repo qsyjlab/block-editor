@@ -44,6 +44,8 @@ editor.destroy()
 
 - `toolbarMode`: `"top" | "inline"`
 - `theme`: `"light" | "dark" | "auto"`
+- `embedded`: `boolean`，嵌入宿主页面模式：去掉 `.editor-container` 的纸面背景/阴影/40px 内边距与宽度约束，滚动与正文列宽交给宿主（知识库文档页使用）
+- `stickyToolbar`: `boolean`，工具栏在宿主滚动容器内吸顶（通常与 `embedded` 搭配；宿主给滚动容器加 `data-be-scroll-container="true"`）
 - `commentPanelDefaultVisible`: `boolean`
 - `readonly`: `boolean`，只读展示；运行期可用 `renderer.setReadonly()` 切换
 - `layout`: 推荐单入口（`preset / builder / regions / modules / plugins`）
@@ -77,6 +79,53 @@ new EditorUIRenderer(core, container, {
 - `getCommentPanelController()`：`open/close/toggle/setVisible/focusThread/createFromSelection`
 - `getOutlineData()` / `onOutlineDataChange()`
 - `getCommentThreads()` / `onCommentDataChange()`
+
+## 嵌入模式（embedded）
+
+宿主页面自己控制文档列宽、页面滚动和外边距时使用：
+
+```ts
+createBlockEditor({
+  container,
+  document,
+  codec,
+  ui: { embedded: true },
+})
+```
+
+效果：
+
+- `.editor-scroll-area` 的 `padding` 归零、`overflow: visible`、高度自适应；
+- `.editor-container` 透明、无阴影、`padding: 0`、宽度 100%；
+- `.ProseMirror` 宽度 100%、最小高度 160px（可用 `--be-embedded-min-height` 覆盖）、顶部留 12px（`--be-embedded-padding-top`）。
+
+知识库的标题/元信息/大纲/页面滚动仍由业务页面负责。
+
+### 吸顶工具栏与宿主滚动
+
+宿主页面滚动时，需要显式开启 `stickyToolbar` 并标记滚动容器：
+
+```html
+<div class="doc-scroll" data-be-scroll-container="true">
+  <div class="doc-inner">
+    <div ref="editorHost" />
+  </div>
+</div>
+```
+
+```ts
+createBlockEditor({
+  container: editorHost,
+  document,
+  codec,
+  ui: { embedded: true, stickyToolbar: true },
+})
+```
+
+- `.toolbar` 在最近的祖先滚动容器内 `position: sticky; top: var(--be-sticky-toolbar-top, 0px)`；
+- 查找替换面板会解析 `[data-be-scroll-container="true"]`（未标记时在 `embedded` 模式下自动向上找滚动祖先），打开时定位在工具栏下方，滚动时随工具栏保持可见；
+- 查找/替换输入框在按 Enter 或点按钮时保持焦点，不再被编辑器抢走；
+- 若宿主有固定顶栏，可用 `--be-sticky-toolbar-top` 调整吸顶偏移。
 
 ## 主题建议
 

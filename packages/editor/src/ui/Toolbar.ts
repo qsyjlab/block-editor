@@ -193,7 +193,7 @@ export class Toolbar {
           left: `${x}px`,
           top: `${y}px`,
           position: 'fixed',
-          zIndex: '10000',
+          zIndex: 'var(--be-z-dropdown, 570)',
           display: 'flex', // Ensure display flex is kept
         })
       })
@@ -306,10 +306,7 @@ export class Toolbar {
 
     if (overflowIndex !== -1) {
       let startIndex = overflowIndex
-      while (
-        startIndex > 0 &&
-        this.items[startIndex - 1].classList.contains('divider')
-      ) {
+      while (startIndex > 0 && this.items[startIndex - 1].classList.contains('divider')) {
         startIndex -= 1
       }
       if (startIndex >= this.items.length) {

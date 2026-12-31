@@ -1,0 +1,574 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://block-editor.local/schema/block-document.schema.json",
+  "title": "BlockDocument",
+  "description": "Block editor / knowledge base / DOCX / clipboard shared document contract (version 2).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "blocks"],
+  "properties": {
+    "version": { "const": 2 },
+    "blocks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/blockNode" }
+    },
+    "defaults": { "$ref": "#/$defs/documentDefaults" },
+    "exportProfile": { "$ref": "#/$defs/exportProfile" },
+    "metadata": { "$ref": "#/$defs/documentMetadata" }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Client/stable block identifier. Opaque to renderers."
+    },
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+    },
+    "nonNegativeNumber": { "type": "number", "minimum": 0 },
+    "positiveNumber": { "type": "number", "exclusiveMinimum": 0 },
+    "textAlign": { "enum": ["left", "center", "right", "justify"] },
+    "headingLevel": { "type": "integer", "minimum": 1, "maximum": 6 },
+    "imageAlign": { "enum": ["left", "center", "right", "full"] },
+    "calloutType": { "enum": ["info", "success", "warning", "danger"] },
+    "verticalAlign": { "enum": ["top", "middle", "bottom"] },
+    "listStyle": {
+      "enum": ["decimal", "lower-alpha", "upper-alpha", "lower-roman", "upper-roman"]
+    },
+    "layoutAttrs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "textAlign": { "$ref": "#/$defs/textAlign" },
+        "indent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "left": { "$ref": "#/$defs/nonNegativeNumber" },
+            "firstLine": { "type": "number" }
+          }
+        },
+        "lineHeight": { "$ref": "#/$defs/positiveNumber" },
+        "spaceBefore": { "$ref": "#/$defs/nonNegativeNumber" },
+        "spaceAfter": { "$ref": "#/$defs/nonNegativeNumber" }
+      }
+    },
+    "listAttrs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "textAlign": { "$ref": "#/$defs/textAlign" },
+        "indent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "left": { "$ref": "#/$defs/nonNegativeNumber" },
+            "firstLine": { "type": "number" }
+          }
+        },
+        "lineHeight": { "$ref": "#/$defs/positiveNumber" },
+        "spaceBefore": { "$ref": "#/$defs/nonNegativeNumber" },
+        "spaceAfter": { "$ref": "#/$defs/nonNegativeNumber" },
+        "start": { "type": "integer", "minimum": 1 },
+        "style": { "$ref": "#/$defs/listStyle" }
+      }
+    },
+    "inlineMark": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {
+            "type": {
+              "enum": ["bold", "italic", "underline", "strike", "code", "subscript", "superscript"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "attrs"],
+          "properties": {
+            "type": { "const": "textStyle" },
+            "attrs": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "color": { "$ref": "#/$defs/hexColor" },
+                "backgroundColor": { "$ref": "#/$defs/hexColor" },
+                "fontFamily": { "type": "string", "minLength": 1 },
+                "fontSize": { "$ref": "#/$defs/positiveNumber" }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "attrs"],
+          "properties": {
+            "type": { "const": "highlight" },
+            "attrs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["color"],
+              "properties": { "color": { "$ref": "#/$defs/hexColor" } }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "attrs"],
+          "properties": {
+            "type": { "const": "link" },
+            "attrs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["href"],
+              "properties": {
+                "href": { "type": "string", "minLength": 1 },
+                "target": { "type": "string" },
+                "title": { "type": "string" }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "inlineNode": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "text"],
+          "properties": {
+            "type": { "const": "text" },
+            "text": { "type": "string" },
+            "marks": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/inlineMark" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "hardBreak" } }
+        }
+      ]
+    },
+    "paragraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "paragraph" },
+        "attrs": { "$ref": "#/$defs/layoutAttrs" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/inlineNode" } }
+      }
+    },
+    "heading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "attrs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "heading" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level"],
+          "properties": {
+            "level": { "$ref": "#/$defs/headingLevel" },
+            "textAlign": { "$ref": "#/$defs/textAlign" },
+            "indent": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "left": { "$ref": "#/$defs/nonNegativeNumber" },
+                "firstLine": { "type": "number" }
+              }
+            },
+            "lineHeight": { "$ref": "#/$defs/positiveNumber" },
+            "spaceBefore": { "$ref": "#/$defs/nonNegativeNumber" },
+            "spaceAfter": { "$ref": "#/$defs/nonNegativeNumber" }
+          }
+        },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/inlineNode" } }
+      }
+    },
+    "listItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "listItem" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    },
+    "taskItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "attrs", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "taskItem" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["checked"],
+          "properties": { "checked": { "type": "boolean" } }
+        },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    },
+    "bulletList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "bulletList" },
+        "attrs": { "$ref": "#/$defs/listAttrs" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/listItem" } }
+      }
+    },
+    "orderedList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "orderedList" },
+        "attrs": { "$ref": "#/$defs/listAttrs" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/listItem" } }
+      }
+    },
+    "taskList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "taskList" },
+        "attrs": { "$ref": "#/$defs/listAttrs" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/taskItem" } }
+      }
+    },
+    "blockquote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "blockquote" },
+        "attrs": { "$ref": "#/$defs/layoutAttrs" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    },
+    "codeBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "codeBlock" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "language": { "type": "string" } }
+        },
+        "text": { "type": "string" }
+      }
+    },
+    "callout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "attrs", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "callout" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["calloutType"],
+          "properties": {
+            "calloutType": { "$ref": "#/$defs/calloutType" },
+            "textAlign": { "$ref": "#/$defs/textAlign" },
+            "indent": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "left": { "$ref": "#/$defs/nonNegativeNumber" },
+                "firstLine": { "type": "number" }
+              }
+            },
+            "lineHeight": { "$ref": "#/$defs/positiveNumber" },
+            "spaceBefore": { "$ref": "#/$defs/nonNegativeNumber" },
+            "spaceAfter": { "$ref": "#/$defs/nonNegativeNumber" }
+          }
+        },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    },
+    "tableCellAttrs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "colspan": { "type": "integer", "minimum": 1 },
+        "rowspan": { "type": "integer", "minimum": 1 },
+        "width": { "$ref": "#/$defs/positiveNumber" },
+        "backgroundColor": { "$ref": "#/$defs/hexColor" },
+        "verticalAlign": { "$ref": "#/$defs/verticalAlign" },
+        "textAlign": { "$ref": "#/$defs/textAlign" }
+      }
+    },
+    "tableCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "tableCell" },
+        "attrs": { "$ref": "#/$defs/tableCellAttrs" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    },
+    "tableHeader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "tableHeader" },
+        "attrs": { "$ref": "#/$defs/tableCellAttrs" },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    },
+    "tableRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "tableRow" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "height": { "$ref": "#/$defs/positiveNumber" } }
+        },
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/tableCell" },
+              { "$ref": "#/$defs/tableHeader" }
+            ]
+          }
+        }
+      }
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "table" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "columnWidths": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/positiveNumber" }
+            },
+            "headerRows": { "type": "integer", "minimum": 0 },
+            "indent": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "left": { "$ref": "#/$defs/nonNegativeNumber" },
+                "firstLine": { "type": "number" }
+              }
+            }
+          }
+        },
+        "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/tableRow" } }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "attrs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "image" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source"],
+          "properties": {
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "anyOf": [{ "required": ["fileId"] }, { "required": ["url"] }],
+              "properties": {
+                "fileId": { "type": "string", "minLength": 1 },
+                "url": { "type": "string", "minLength": 1 }
+              }
+            },
+            "alt": { "type": "string" },
+            "caption": { "type": "string" },
+            "width": { "$ref": "#/$defs/positiveNumber" },
+            "height": { "$ref": "#/$defs/positiveNumber" },
+            "align": { "$ref": "#/$defs/imageAlign" }
+          }
+        }
+      }
+    },
+    "horizontalRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "horizontalRule" }
+      }
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "column" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "width": { "type": "number", "minimum": 0, "maximum": 100 }
+          }
+        },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/blockNode" } }
+      }
+    },
+    "columns": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "attrs", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "columns" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["columnCount"],
+          "properties": { "columnCount": { "type": "integer", "minimum": 1 } }
+        },
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/column" }
+        }
+      }
+    },
+    "tocBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "const": "tocBlock" },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "maxLevel": { "$ref": "#/$defs/headingLevel" } }
+        }
+      }
+    },
+    "blockNode": {
+      "oneOf": [
+        { "$ref": "#/$defs/paragraph" },
+        { "$ref": "#/$defs/heading" },
+        { "$ref": "#/$defs/bulletList" },
+        { "$ref": "#/$defs/orderedList" },
+        { "$ref": "#/$defs/taskList" },
+        { "$ref": "#/$defs/blockquote" },
+        { "$ref": "#/$defs/codeBlock" },
+        { "$ref": "#/$defs/callout" },
+        { "$ref": "#/$defs/table" },
+        { "$ref": "#/$defs/image" },
+        { "$ref": "#/$defs/horizontalRule" },
+        { "$ref": "#/$defs/columns" },
+        { "$ref": "#/$defs/tocBlock" }
+      ]
+    },
+    "documentDefaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "fontSize": { "$ref": "#/$defs/positiveNumber" },
+        "lineHeight": { "$ref": "#/$defs/positiveNumber" },
+        "textColor": { "$ref": "#/$defs/hexColor" },
+        "backgroundColor": { "$ref": "#/$defs/hexColor" }
+      }
+    },
+    "exportProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": { "enum": ["a4", "letter", "custom"] },
+            "width": { "$ref": "#/$defs/positiveNumber" },
+            "height": { "$ref": "#/$defs/positiveNumber" },
+            "orientation": { "enum": ["portrait", "landscape"] },
+            "margin": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "top": { "$ref": "#/$defs/nonNegativeNumber" },
+                "right": { "$ref": "#/$defs/nonNegativeNumber" },
+                "bottom": { "$ref": "#/$defs/nonNegativeNumber" },
+                "left": { "$ref": "#/$defs/nonNegativeNumber" }
+              }
+            }
+          }
+        },
+        "header": { "type": "string" },
+        "footer": { "type": "string" },
+        "pageNumber": { "type": "boolean" }
+      }
+    },
+    "documentMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["format"],
+          "properties": {
+            "format": { "enum": ["docx", "markdown", "html", "feishu", "editor"] },
+            "fileName": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

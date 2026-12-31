@@ -41,10 +41,11 @@ import { Columns, Column } from '../extensions/ColumnsBlock'
 import { ImagePasteUpload } from '../extensions/ImagePasteUpload'
 import { BlockMultiSelect } from '../extensions/BlockMultiSelect'
 import { BlockAnchor, generateBlockId } from '../extensions/BlockAnchor'
+import { BlockStyleAttrs } from '../extensions/block-style-attrs'
 import { TableRangeSelection } from '../extensions/TableRangeSelection'
 import { TableInteraction } from '../extensions/table-interaction'
 import { TableIndent } from '../extensions/TableIndent'
-import { VersionHistoryManager } from './VersionHistory'
+import { VersionHistoryManager, type VersionHistoryOptions } from './VersionHistory'
 import Collaboration from '@tiptap/extension-collaboration'
 import CollaborationCursor from '@tiptap/extension-collaboration-cursor'
 import * as Y from 'yjs'
@@ -65,6 +66,11 @@ import type { EditorI18n } from '../i18n'
 import type { EditorUIConfig } from '../ui/config/operation-bars'
 import { ShortcutManager } from './ShortcutManager'
 import { serializeClipboardText } from '../utils/clipboardText'
+import {
+  blockDocumentToEditorJson,
+  editorJsonToBlockDocument,
+} from '../document-model/codec'
+import type { BlockDocument } from '../document-model/block-document'
 
 // Simple Event Bus
 type Listener = (...args: any[]) => void
@@ -97,10 +103,22 @@ export interface BlockActionEvent {
   editor: Editor
 }
 
+export interface CollaborationProviderOptions {
+  /** y-websocket 会把 params 拼到 WebSocket URL 查询串，可用于传 ticket 等短期鉴权参数 */
+  params?: Record<string, string>
+  connect?: boolean
+  resyncInterval?: number
+  maxBackoffTime?: number
+  protocols?: string[]
+  disableBc?: boolean
+}
+
 export interface CollaborationOptions {
   enabled?: boolean
   roomName?: string
   websocketUrl?: string
+  /** 透传给 y-websocket WebsocketProvider 的选项（params 可用于 ticket 鉴权） */
+  providerOptions?: CollaborationProviderOptions
   user?: {
     name: string
     color: string
@@ -125,12 +143,19 @@ export interface EditorCoreOptions {
   extensions?: Extensions
   /** 表级菜单中的宿主动作（同步块/分享/保存模板） */
   onBlockAction?: (event: BlockActionEvent) => void
+  /**
+   * 内置本地历史快照：
+   * - false：完全关闭（服务端历史版本场景，避免本地快照串文档）；
+   * - storageKey：SPA 多文档时传文档 id，默认按 pathname 会串。
+   */
+  versionHistory?: false | Pick<VersionHistoryOptions, 'enabled' | 'storageKey'>
 }
 
 export class EditorCore {
   public editor: Editor
   public events: EventBus
   public exporter: Exporter
+  private blockDocumentMeta: Pick<BlockDocument, 'defaults' | 'exportProfile' | 'metadata'> = {}
   public importer: DocxImporter
   public markdownImporter!: MarkdownImporter
   public versionHistory: VersionHistoryManager
@@ -166,7 +191,12 @@ export class EditorCore {
       this.ydoc = new Y.Doc()
 
       if (websocketUrl) {
-        this.provider = new WebsocketProvider(websocketUrl, roomName, this.ydoc)
+        this.provider = new WebsocketProvider(
+          websocketUrl,
+          roomName,
+          this.ydoc,
+          options.collaboration?.providerOptions,
+        )
       }
     }
 
@@ -254,6 +284,7 @@ export class EditorCore {
       Columns,
       Column,
       BlockMultiSelect,
+      BlockStyleAttrs,
       BlockAnchor.configure({
         generateId:
           options.blockIds === true
@@ -300,10 +331,13 @@ export class EditorCore {
     this.exporter = new Exporter(this.editor)
     this.importer = new DocxImporter(this.editor)
     this.markdownImporter = new MarkdownImporter(this.editor)
+    const versionHistoryOptions =
+      options.versionHistory === false ? { enabled: false } : options.versionHistory || {}
     this.versionHistory = new VersionHistoryManager(this.editor, {
       authorName: user.name,
       getAuthorName: () => user.name,
       i18n: this.i18n.versionHistoryCore,
+      ...versionHistoryOptions,
     })
     this.syncInteractionMode(this.editor)
     this.registerDefaultShortcuts()
@@ -665,6 +699,21 @@ export class EditorCore {
 
   public getHTML() {
     return this.editor.getHTML()
+  }
+
+  /** 导出当前内容为 BlockDocument v2（编辑/知识库/DOCX 适配器共用契约） */
+  public getBlockDocument(): BlockDocument {
+    return editorJsonToBlockDocument(this.editor.getJSON(), this.blockDocumentMeta)
+  }
+
+  /** 用 BlockDocument v2 替换编辑器内容；用于知识库直存 canonical 文档 */
+  public setBlockDocument(document: BlockDocument): void {
+    this.blockDocumentMeta = {
+      defaults: document.defaults,
+      exportProfile: document.exportProfile,
+      metadata: document.metadata,
+    }
+    this.editor.commands.setContent(blockDocumentToEditorJson(document), false)
   }
 
   // Command dispatcher — maps plain string commands to Tiptap chain calls.

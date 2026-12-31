@@ -1,5 +1,4 @@
-import { NodeSelection } from 'prosemirror-state'
-import { computePosition, flip, shift, offset, autoUpdate } from '@floating-ui/dom'
+import { computePosition, shift, offset, autoUpdate } from '@floating-ui/dom'
 import { EditorCore } from '../../core/EditorCore'
 import { ToolbarItem } from '../toolbar/ToolbarItem'
 import { ToolbarDropdown } from '../toolbar/ToolbarDropdown'
@@ -161,11 +160,9 @@ export class TableBubbleMenu {
     const editor = this.editorCore.editor
     const selection = editor.state.selection
 
-    // 飞书契约：光标只要在表格内（含单元格编辑态）就显示表格工具栏。
-    // 文本选区仍可同时显示文本工具栏；表格工具栏负责表格上下文操作。
-    if (editor.isActive('table')) return true
+    // 飞书契约：只有框选单元格范围（CellSelection）才显示表格工具栏。
+    // 光标在单元格内编辑/文本选区走文本工具栏；整表 NodeSelection 走表级 block menu。
     if (isCellSelection(selection)) return true
-    if (selection instanceof NodeSelection && selection.node.type.name === 'table') return true
     if (this.isToolbarInteracting()) return true
     return false
   }
@@ -238,13 +235,24 @@ export class TableBubbleMenu {
     this.element.style.display = 'flex'
 
     this.cleanupFloating = autoUpdate(tableEl, this.element, () => {
+      // 飞书式：表格工具栏固定优先放在表格上方；空间不足时也不 flip 到表格下面，
+      // 而是夹到视口顶部安全区（宁可贴住/轻微覆盖表格上缘，也不跑到表格下方）。
       computePosition(tableEl, this.element, {
         placement: 'top',
-        middleware: [offset({ mainAxis: 30 }), flip(), shift({ padding: 8 })],
+        middleware: [offset({ mainAxis: 8 }), shift({ padding: 8, crossAxis: true })],
       }).then(({ x, y }) => {
+        const menuHeight = this.element.offsetHeight || 40
+        const menuWidth = this.element.offsetWidth || 0
+        const safeTop = 8
+        const maxTop = Math.max(
+          safeTop,
+          window.innerHeight - menuHeight - 8,
+        )
+        const top = Math.min(Math.max(y, safeTop), maxTop)
+        const left = Math.min(Math.max(x, 8), Math.max(8, window.innerWidth - menuWidth - 8))
         Object.assign(this.element.style, {
-          left: `${x}px`,
-          top: `${y}px`,
+          left: `${left}px`,
+          top: `${top}px`,
         })
       })
     })
